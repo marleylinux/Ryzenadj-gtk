@@ -665,21 +665,18 @@ def _build_profiles_page(app) -> Gtk.ScrolledWindow:
             # Helper functions to build callbacks (closures needed here so they remember their target profile name/settings)
             def make_on_apply(p_name, p_settings):
                 def on_apply(_btn):
-                    # 1. Clear out any pending or applied settings that are not in the profile
-                    keys_to_remove = [k for k in app.pending_settings if k not in p_settings]
-                    for k in keys_to_remove:
-                        del app.pending_settings[k]
-                    
-                    keys_to_remove_applied = [k for k in app.applied_settings if k not in p_settings]
-                    for k in keys_to_remove_applied:
-                        del app.applied_settings[k]
+                    if getattr(app, "_is_applying", False):
+                        return
 
-                    if keys_to_remove:
-                        ryzen.remove_settings_from_startup(keys_to_remove)
+                    # 1. Update pending and applied state tracking
+                    app.pending_settings.clear()
+                    app.pending_settings.update(p_settings)
+                    app.applied_settings.clear()
 
-                    # 2. Update/apply profile settings
-                    for param, val in p_settings.items():
-                        app.pending_settings[param] = val
+                    # 2. Save target profile settings as the active saved settings
+                    ryzen.save_settings(dict(p_settings))
+                    if ryzen.is_service_enabled():
+                        ryzen.sync_system_settings(dict(p_settings))
 
                     # 3. Update all sliders in the UI
                     for param, row_widget in app._slider_rows.items():
@@ -709,17 +706,15 @@ def _build_profiles_page(app) -> Gtk.ScrolledWindow:
                         if hasattr(row_widget, "_update_val_label"):
                             row_widget._update_val_label(slider, param in p_settings)
 
+                    if hasattr(app, "_update_conflicts"):
+                        app._update_conflicts()
+                    if hasattr(app, "_update_slider_badges"):
+                        app._update_slider_badges()
+
                     app._show_toast(f"Applying profile '{p_name}'...", is_error=False)
                     
-                    # 4. Determine diff and execute apply
-                    diff_settings = {
-                        k: v for k, v in p_settings.items()
-                        if app.applied_settings.get(k) != v
-                    }
-                    if diff_settings:
-                        app._execute_apply(diff_settings)
-                    else:
-                        app._show_toast(f"Profile '{p_name}' is already applied.", is_error=False)
+                    # 4. Execute apply to hardware with full profile settings
+                    app._execute_apply(dict(p_settings))
                 return on_apply
 
             def make_on_delete(p_name):

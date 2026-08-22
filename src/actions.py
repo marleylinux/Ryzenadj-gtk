@@ -81,7 +81,7 @@ class ActionsMixin:
         self._show_toast(msg, is_error=not ok)
         if ok:
             # Update local successfully-applied state tracking upon success
-            self.applied_settings.update(applied_diff)
+            self.applied_settings = dict(self.pending_settings)
             # Refresh to reflect new state
             GLib.timeout_add(500, lambda: self._do_refresh_async(force_sync_sliders=False) or False)
         else:

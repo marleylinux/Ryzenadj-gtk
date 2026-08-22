@@ -118,17 +118,36 @@ class MonitorMixin:
             self._show_toast(f"Switched to {source_label}. Applying '{profile_name}' profile...", is_error=False)
             self._set_actions_sensitive(False)
 
-            for param, val in target_settings.items():
-                self.pending_settings[param] = val
-                if param in self._slider_rows:
-                    row_widget = self._slider_rows[param]
-                    slider = getattr(row_widget, "_slider", None)
-                    if slider:
-                        row_widget._updating_programmatically = True
-                        slider.set_value(float(val))
-                        row_widget._updating_programmatically = False
-                        if hasattr(row_widget, "_update_val_label"):
-                            row_widget._update_val_label(slider, True)
+            self.pending_settings.clear()
+            self.pending_settings.update(target_settings)
+            self.applied_settings.clear()
+
+            for param, row_widget in self._slider_rows.items():
+                slider = getattr(row_widget, "_slider", None)
+                if not slider:
+                    continue
+                meta = getattr(row_widget, "_param_meta", None)
+                if not meta:
+                    continue
+                row_widget._updating_programmatically = True
+                if param in target_settings:
+                    slider.set_value(float(target_settings[param]))
+                else:
+                    vkey = meta["value_key"]
+                    cur_raw = self.current_info.get(vkey)
+                    if cur_raw is not None:
+                        val = cur_raw * meta["display_divisor"]
+                    else:
+                        val = float(meta.get("default", meta["min"]))
+                    slider.set_value(val)
+                row_widget._updating_programmatically = False
+                if hasattr(row_widget, "_update_val_label"):
+                    row_widget._update_val_label(slider, param in target_settings)
+
+            if hasattr(self, "_update_conflicts"):
+                self._update_conflicts()
+            if hasattr(self, "_update_slider_badges"):
+                self._update_slider_badges()
 
             def run_write():
                 ok, msg = ryzen.apply_settings(target_settings, self.supported_params, self.cpu_family, save=False)

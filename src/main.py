@@ -114,7 +114,7 @@ class RyzenadjApp(Adw.Application, MonitorMixin, ActionsMixin):
         saved = ryzen.load_settings()
         if saved:
             self.pending_settings.update(saved)
-        self.applied_settings = dict(self.pending_settings)
+        self.applied_settings = {}
 
         # Build and show main window
         self.win = ui_module.build_main_window(self)
@@ -231,7 +231,7 @@ class RyzenadjApp(Adw.Application, MonitorMixin, ActionsMixin):
 
         # Load default sliders values
         self._sync_sliders_to_hardware_or_pending(info, use_pending=True)
-        self.applied_settings = dict(self.pending_settings)
+        self.applied_settings = {}
         self._update_conflicts()
 
         # Hide telemetry cards if the system cannot read them
