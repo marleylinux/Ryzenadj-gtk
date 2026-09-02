@@ -47,7 +47,7 @@ echo "  -> Creating launcher..."
 cat > "$BIN_DIR/ryzenadj-gtk" << EOF
 #!/bin/sh
 export PYTHONPATH="$INSTALL_DIR:\$PYTHONPATH"
-exec python3 "$INSTALL_DIR/app.py" "\$@"
+exec /usr/bin/python3 "$INSTALL_DIR/app.py" "\$@"
 EOF
 chmod 755 "$BIN_DIR/ryzenadj-gtk"
 

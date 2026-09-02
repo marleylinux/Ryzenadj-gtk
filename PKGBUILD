@@ -64,7 +64,7 @@ WRAPPER
   cat <<WRAPPER > "$pkgdir/usr/bin/ryzenadj-gtk"
 #!/bin/sh
 export PYTHONPATH="/usr/share/ryzenadj-gtk:\$PYTHONPATH"
-exec python3 /usr/share/ryzenadj-gtk/app.py "\$@"
+exec /usr/bin/python3 /usr/share/ryzenadj-gtk/app.py "\$@"
 WRAPPER
   chmod +x "$pkgdir/usr/bin/ryzenadj-gtk"
 }
