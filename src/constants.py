@@ -70,4 +70,5 @@ def make_default_ui_settings() -> dict:
         "persistence_interval": 30,
         "enthusiast_mode": False,
         "sidebar_expanded": [],
+        "active_preset": "",
     }

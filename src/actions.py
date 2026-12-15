@@ -124,6 +124,21 @@ class ActionsMixin:
 
     # ── Presets ────────────────────────────────────────────────────────────────
 
+    def _update_preset_glow(self) -> None:
+        """Highlight whichever built-in power preset is currently active/saved."""
+        active = self.ui_settings.get("active_preset", "")
+        mapping = {
+            "power-saving": getattr(self, "btn_ps", None),
+            "max-performance": getattr(self, "btn_mp", None),
+        }
+        for key, btn in mapping.items():
+            if btn is None:
+                continue
+            if key == active:
+                btn.add_css_class("active-profile")
+            else:
+                btn.remove_css_class("active-profile")
+
     def on_power_saving_clicked(self, _btn) -> None:
         if getattr(self, "_is_applying", False):
             return
@@ -132,7 +147,7 @@ class ActionsMixin:
 
         def go():
             ok, msg = ryzen.apply_preset("power-saving")
-            GLib.idle_add(self._on_preset_done, ok, msg)
+            GLib.idle_add(self._on_preset_done, ok, msg, "power-saving")
 
         threading.Thread(target=go, daemon=True).start()
 
@@ -144,15 +159,19 @@ class ActionsMixin:
 
         def go():
             ok, msg = ryzen.apply_preset("max-performance")
-            GLib.idle_add(self._on_preset_done, ok, msg)
+            GLib.idle_add(self._on_preset_done, ok, msg, "max-performance")
 
         threading.Thread(target=go, daemon=True).start()
 
-    def _on_preset_done(self, ok: bool, msg: str) -> bool:
+    def _on_preset_done(self, ok: bool, msg: str, preset_name: str = "") -> bool:
         self._is_applying = False
         self._set_actions_sensitive(True)
         self._show_toast(msg, is_error=not ok)
         if ok:
+            if preset_name in ("power-saving", "max-performance"):
+                self.ui_settings["active_preset"] = preset_name
+                self._save_ui_settings()
+                self._update_preset_glow()
             # Refresh live telemetry and badges without wiping the user's sliders/settings
             GLib.timeout_add(
                 500,
@@ -304,6 +323,7 @@ class ActionsMixin:
             try:
                 self.ui_settings = make_default_ui_settings()
                 self.enthusiast_mode = False
+                self._update_preset_glow()
                 if getattr(self, "switch_auto", None):
                     self.switch_auto.set_active(False)
                 if getattr(self, "ac_row", None):

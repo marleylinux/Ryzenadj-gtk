@@ -87,6 +87,9 @@ class RyzenadjApp(Adw.Application, MonitorMixin, ActionsMixin):
                         elif k == "sidebar_expanded":
                             if isinstance(v, list) and all(isinstance(x, str) for x in v):
                                 self.ui_settings[k] = list(v)
+                        elif k == "active_preset":
+                            if isinstance(v, str) and v in ("", "power-saving", "max-performance"):
+                                self.ui_settings[k] = v
                         elif k in defaults and type(v) is type(defaults[k]):
                             self.ui_settings[k] = v
             except Exception as e:

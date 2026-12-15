@@ -535,6 +535,7 @@ def build_main_window(app) -> Adw.ApplicationWindow:
     app.btn_apply_label = apply_lbl
     app.btn_ps = btn_ps
     app.btn_mp = btn_mp
+    app._update_preset_glow()
 
     action_bar.pack_start(btn_ps)
     action_bar.pack_start(btn_mp)

@@ -380,7 +380,7 @@ def apply_settings(
     return False, "\n".join(msgs)
 
 
-def apply_preset(preset_name: str) -> tuple[bool, str]:
+def apply_preset(preset_name: str, save: bool = True) -> tuple[bool, str]:
     """Apply one of the built-in ryzenadj power presets."""
     if preset_name == "power-saving":
         cmd = ["ryzenadj", "--power-saving"]
@@ -393,6 +393,12 @@ def apply_preset(preset_name: str) -> tuple[bool, str]:
         res = _run_elevated(cmd, capture_output=True, text=True, timeout=15)
         if res.returncode != 0:
             return False, _clean_ryzenadj_error(res.stdout, res.stderr)
+        if save:
+            current_saved = load_settings()
+            current_saved["_preset"] = preset_name
+            save_settings(current_saved)
+            if is_service_enabled() or is_persistence_timer_enabled():
+                sync_system_settings(current_saved)
         return True, f"Preset '{preset_name}' applied."
     except Exception as e:
         return False, str(e)
@@ -413,6 +419,9 @@ if __name__ == "__main__":
                         cpu_family, _info, supported_params, auth_ok = get_initial_data()
                         if auth_ok:
                             ok, msg = apply_settings(saved_settings, supported_params, cpu_family, save=False)
+                            saved_preset = saved_settings.get("_preset")
+                            if ok and saved_preset in ("power-saving", "max-performance"):
+                                ok, msg = apply_preset(saved_preset, save=False)
                             if ok:
                                 print(f"Applied ryzenadj and AMDGPU sysfs settings (attempt {attempt}).")
                                 sys.exit(0)

@@ -368,6 +368,11 @@ progressbar.usage-bar.bottleneck progress {
     border-color: var(--semantic-red);
 }
 
+.preset-btn.active-profile {
+    border-width: 2px;
+    box-shadow: 0 0 20px color-mix(in srgb, var(--accent-bg-color) 32%, transparent);
+}
+
 .apply-btn {
     background-color: var(--accent-bg-color);
     color: var(--accent-fg-color);
