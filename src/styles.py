@@ -392,11 +392,27 @@ progressbar.usage-bar.bottleneck progress {
     border-right: 1px solid color-mix(in srgb, var(--window-fg-color) 5%, transparent);
 }
 
-.sidebar-nav-list {
-    padding: 6px 8px 8px 8px;
+.sidebar-search-wrap {
+    padding: 4px 10px 8px 10px;
 }
 
-.sidebar-nav-btn {
+.sidebar-search-wrap entry {
+    min-height: 32px;
+    border-radius: 10px;
+    font-size: 13px;
+}
+
+.sidebar-nav-list {
+    padding: 2px 8px 8px 8px;
+}
+
+.sidebar-section-sep {
+    background-color: color-mix(in srgb, var(--window-fg-color) 7%, transparent);
+    margin: 6px 6px;
+}
+
+.sidebar-nav-btn,
+.sidebar-cat-btn {
     border-radius: 10px;
     padding: 8px 10px;
     font-size: 13.5px;
@@ -404,7 +420,8 @@ progressbar.usage-bar.bottleneck progress {
     transition: all 0.2s ease;
 }
 
-.sidebar-nav-btn:hover {
+.sidebar-nav-btn:hover,
+.sidebar-cat-btn:hover {
     background-color: color-mix(in srgb, var(--window-fg-color) 5%, transparent);
 }
 
@@ -421,6 +438,52 @@ progressbar.usage-bar.bottleneck progress {
 .sidebar-row-icon {
     -gtk-icon-size: 18px;
     opacity: 0.78;
+}
+
+.sidebar-cat-btn {
+    margin-top: 2px;
+    color: color-mix(in srgb, var(--window-fg-color) 88%, transparent);
+}
+
+.sidebar-cat-btn.has-active {
+    color: var(--accent-bg-color);
+}
+
+.sidebar-cat-icon {
+    -gtk-icon-size: 18px;
+    color: var(--accent-bg-color);
+    opacity: 0.85;
+}
+
+.sidebar-cat-label {
+    font-size: 13.5px;
+    font-weight: 800;
+}
+
+.sidebar-cat-dot {
+    min-width: 6px;
+    min-height: 6px;
+    border-radius: 50%;
+    background-color: var(--accent-bg-color);
+}
+
+.sidebar-chevron {
+    -gtk-icon-size: 14px;
+    opacity: 0.55;
+}
+
+.sidebar-children-box {
+    margin-left: 14px;
+    padding-left: 8px;
+    margin-top: 2px;
+    margin-bottom: 4px;
+    border-left: 1px solid color-mix(in srgb, var(--window-fg-color) 9%, transparent);
+}
+
+.sidebar-child-btn {
+    padding: 6px 10px;
+    font-size: 13px;
+    font-weight: 600;
 }
 
 .sidebar-footer-sep {

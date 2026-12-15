@@ -25,11 +25,14 @@ mkdir -p "$APP_DIR"
 echo "  -> Copying Python files and assets..."
 cp src/*.py "$INSTALL_DIR/"
 cp src/ryzenadj-gtk-timer.sh "$INSTALL_DIR/"
+cp src/ryzenadj-gtk-sysfs.sh "$INSTALL_DIR/"
 cp -r src/assets "$INSTALL_DIR/"
 chmod 644 "$INSTALL_DIR"/*.py
 chmod 755 "$INSTALL_DIR/app.py"
 chmod 755 "$INSTALL_DIR/ryzenadj-gtk-timer.sh"
+chmod 755 "$INSTALL_DIR/ryzenadj-gtk-sysfs.sh"
 chown root:root "$INSTALL_DIR/ryzenadj-gtk-timer.sh"
+chown root:root "$INSTALL_DIR/ryzenadj-gtk-sysfs.sh"
 find "$INSTALL_DIR/assets" -type d -exec chmod 755 {} +
 find "$INSTALL_DIR/assets" -type f -exec chmod 644 {} +
 
@@ -95,8 +98,7 @@ $SUDO_USER ALL=(ALL) NOPASSWD: /usr/bin/systemctl enable --now ryzenadj-gtk-pers
 $SUDO_USER ALL=(ALL) NOPASSWD: /usr/bin/systemctl disable --now ryzenadj-gtk-persist.timer
 $SUDO_USER ALL=(ALL) NOPASSWD: /usr/bin/systemctl is-enabled ryzenadj-gtk-persist.timer
 $SUDO_USER ALL=(ALL) NOPASSWD: /usr/share/ryzenadj-gtk/ryzenadj-gtk-timer.sh
-$SUDO_USER ALL=(ALL) NOPASSWD: /usr/bin/tee /sys/class/drm/card*/device/pp_od_clk_voltage
-$SUDO_USER ALL=(ALL) NOPASSWD: /usr/bin/tee /sys/class/drm/card*/device/power_dpm_force_performance_level
+$SUDO_USER ALL=(ALL) NOPASSWD: /usr/share/ryzenadj-gtk/ryzenadj-gtk-sysfs.sh
 EOF
 else
     rm -f "$TEMP_SUDOERS"

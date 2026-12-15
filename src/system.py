@@ -2,7 +2,6 @@
 import logging
 import os
 import re
-import shutil
 import subprocess
 
 log = logging.getLogger(__name__)
@@ -244,18 +243,29 @@ def get_sysfs_gfx_clk_limits() -> tuple[float | None, float | None]:
         return None, None
 
 
+SYSFS_HELPER_PATH = "/usr/share/ryzenadj-gtk/ryzenadj-gtk-sysfs.sh"
+_SYSFS_ALLOWED_RE = re.compile(
+    r"^/sys/class/drm/(card(?:[0-9]|[1-9][0-9]))/device/"
+    r"(pp_od_clk_voltage|power_dpm_force_performance_level)$"
+)
+
+
 def _sysfs_tee_write(path: str, data: str) -> bool:
-    """Write data to a sysfs path directly if root, otherwise via sudo tee."""
+    """Write data to an allowlisted AMDGPU sysfs path directly if root, otherwise via helper."""
     try:
+        m = _SYSFS_ALLOWED_RE.match(path)
+        if not m:
+            log.debug("Rejected disallowed sysfs write path: %s", path)
+            return False
         if os.geteuid() == 0:
             with open(path, "w") as f:
                 f.write(data)
             return True
-        tee_path = shutil.which("tee") or "/usr/bin/tee"
+        card, filename = m.group(1), m.group(2)
         env = dict(os.environ)
         env["LC_ALL"] = "C"
         res = subprocess.run(
-            ["sudo", "-n", tee_path, path],
+            ["sudo", "-n", SYSFS_HELPER_PATH, card, filename],
             input=data,
             capture_output=True,
             text=True,
@@ -264,7 +274,7 @@ def _sysfs_tee_write(path: str, data: str) -> bool:
         )
         return res.returncode == 0
     except Exception as e:
-        log.debug("sysfs tee write failed (%s): %s", path, e)
+        log.debug("sysfs write failed (%s): %s", path, e)
         return False
 
 
@@ -280,7 +290,7 @@ def apply_gfx_clk_sysfs(min_mhz: int | None, max_mhz: int | None) -> tuple[bool,
     if not _sysfs_tee_write(perf_path, "manual"):
         return False, (
             "Failed to set power_dpm_force_performance_level to 'manual'.\n"
-            "Make sure the tee sudoers rules are installed (re-run install.sh)."
+            "Make sure the sysfs helper sudoers rule is installed (re-run install.sh)."
         )
 
     if min_mhz is not None:

@@ -2,7 +2,7 @@
 
 APP_ID = "com.marley.ryzenadj-gtk"
 APP_NAME = "Ryzenadj-gtk"
-APP_VER = "1.9.0"
+APP_VER = "1.9.1"
 REPO_URL = "https://github.com/marleylinux/Ryzenadj-gtk"
 ISSUE_URL = f"{REPO_URL}/issues"
 
@@ -69,4 +69,5 @@ def make_default_ui_settings() -> dict:
         "persistence_enabled": False,
         "persistence_interval": 30,
         "enthusiast_mode": False,
+        "sidebar_expanded": [],
     }

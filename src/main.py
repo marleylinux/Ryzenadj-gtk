@@ -84,6 +84,9 @@ class RyzenadjApp(Adw.Application, MonitorMixin, ActionsMixin):
                         elif k == "persistence_interval":
                             if isinstance(v, int) and not isinstance(v, bool) and v in (5, 10, 30, 60):
                                 self.ui_settings[k] = v
+                        elif k == "sidebar_expanded":
+                            if isinstance(v, list) and all(isinstance(x, str) for x in v):
+                                self.ui_settings[k] = list(v)
                         elif k in defaults and type(v) is type(defaults[k]):
                             self.ui_settings[k] = v
             except Exception as e:
@@ -335,6 +338,11 @@ class RyzenadjApp(Adw.Application, MonitorMixin, ActionsMixin):
         self.add_action(action_apply)
         self.set_accels_for_action("app.apply", ["<Ctrl>s"])
 
+        action_search = Gio.SimpleAction.new("search", None)
+        action_search.connect("activate", self._on_focus_search)
+        self.add_action(action_search)
+        self.set_accels_for_action("app.search", ["<Control>f", "<Control>k"])
+
         action_about = Gio.SimpleAction.new("about", None)
         action_about.connect("activate", self.on_about_activated)
         self.add_action(action_about)
@@ -353,6 +361,13 @@ class RyzenadjApp(Adw.Application, MonitorMixin, ActionsMixin):
             self.on_theme_color_changed(action_theme, GLib.Variant.new_string(initial_theme))
         finally:
             self._applying_initial_theme = False
+
+    def _on_focus_search(self, _action, _param) -> None:
+        if hasattr(self, "btn_sidebar") and self.btn_sidebar and not self.btn_sidebar.get_active():
+            self.btn_sidebar.set_active(True)
+        if hasattr(self, "sidebar_search") and self.sidebar_search:
+            self.sidebar_search.grab_focus()
+            self.sidebar_search.select_region(0, -1)
 
     def on_theme_color_changed(self, action, state) -> None:
         action.set_state(state)

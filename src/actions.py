@@ -153,10 +153,10 @@ class ActionsMixin:
         self._set_actions_sensitive(True)
         self._show_toast(msg, is_error=not ok)
         if ok:
-            # Sync sliders to the new live hardware values instead of old saved settings.json
+            # Refresh live telemetry and badges without wiping the user's sliders/settings
             GLib.timeout_add(
                 500,
-                lambda: self._do_refresh_async(force_sync_sliders=True, sync_from_saved=False) or False,
+                lambda: self._do_refresh_async(force_sync_sliders=False) or False,
             )
         return False
 

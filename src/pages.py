@@ -130,8 +130,7 @@ cat > "$TMP" << 'INNEREOF'
 {current_user} ALL=(ALL) NOPASSWD: /usr/bin/systemctl disable --now ryzenadj-gtk-persist.timer
 {current_user} ALL=(ALL) NOPASSWD: /usr/bin/systemctl is-enabled ryzenadj-gtk-persist.timer
 {current_user} ALL=(ALL) NOPASSWD: /usr/share/ryzenadj-gtk/ryzenadj-gtk-timer.sh
-{current_user} ALL=(ALL) NOPASSWD: /usr/bin/tee /sys/class/drm/card*/device/pp_od_clk_voltage
-{current_user} ALL=(ALL) NOPASSWD: /usr/bin/tee /sys/class/drm/card*/device/power_dpm_force_performance_level
+{current_user} ALL=(ALL) NOPASSWD: /usr/share/ryzenadj-gtk/ryzenadj-gtk-sysfs.sh
 INNEREOF
 if visudo -cf "$TMP" > /dev/null 2>&1; then
     mv "$TMP" /etc/sudoers.d/ryzenadj-gtk

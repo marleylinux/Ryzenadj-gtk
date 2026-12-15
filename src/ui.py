@@ -15,24 +15,59 @@ from pages import (
 )
 from widgets import get_cpu_name
 
-NAV_ITEMS: list[tuple[str, str, str]] = [
-    ("dashboard", "Dashboard", "view-grid-symbolic"),
-    ("profiles", "Profiles", "user-bookmarks-symbolic"),
-    ("power", "Power", "battery-symbolic"),
-    ("clocks", "Clocks", "system-run-symbolic"),
-    ("current", "Current", "thunderbolt-symbolic"),
-    ("thermal", "Thermal", "sensors-temperature-symbolic"),
-    ("undervolt", "Undervolt", "computer-symbolic"),
+TOP_NAV_ITEMS: list[tuple[str, str, str, str]] = [
+    ("dashboard", "Dashboard", "view-grid-symbolic", "dashboard overview live telemetry wattage temp clock monitor"),
+    ("profiles", "Profiles", "user-bookmarks-symbolic", "profiles presets save load auto switch ac battery"),
+]
+
+SIDEBAR_CATEGORIES: list[tuple[str, str, list[tuple[str, str, str, str]]]] = [
+    (
+        "Power & Thermal",
+        "power-profile-balanced-symbolic",
+        [
+            ("power-limits", "Power Limits", "battery-symbolic", "power watt watts stapm ppt fast slow apu limit tdp"),
+            ("power-timing", "Time Constants", "preferences-system-time-symbolic", "time constant stapm slow ppt prochot ramp seconds ms"),
+            ("thermal", "Thermal Limits", "sensors-temperature-symbolic", "thermal temp temperature tctl skin stt apu dgpu celsius ceiling"),
+        ],
+    ),
+    (
+        "Clocks",
+        "system-run-symbolic",
+        [
+            ("clocks-cpu", "CPU", "power-profile-performance-symbolic", "cpu clock frequency mhz oc soc socclk fclk lclk fabric"),
+            ("clocks-gpu", "iGPU", "power-profile-performance-symbolic", "igpu gpu gfx gfxclk vcn video media clock frequency mhz"),
+        ],
+    ),
+    (
+        "Current & VRM",
+        "thunderbolt-symbolic",
+        [
+            ("current-cpu", "CPU & SoC VRM", "ac-adapter-symbolic", "current amps tdc edc vrm vdd soc cvip psi0 psi3 oc volt voltage"),
+            ("current-gpu", "iGPU VRM", "ac-adapter-symbolic", "igpu gpu gfx current amps tdc edc vrm psi3"),
+        ],
+    ),
+    (
+        "Undervolt",
+        "weather-storm-symbolic",
+        [
+            ("undervolt-global", "Global Offset", "preferences-other-symbolic", "undervolt curve optimizer co coall cogfx all core igpu offset mv"),
+            ("undervolt-cores", "Per-Core Offset", "view-list-symbolic", "undervolt curve optimizer co coper per core individual offset mv"),
+        ],
+    ),
 ]
 
 PAGE_TITLES: dict[str, str] = {
     "dashboard": "Dashboard",
     "profiles": "Profiles",
-    "power": "Power",
-    "clocks": "Clocks",
-    "current": "Current",
-    "thermal": "Thermal",
-    "undervolt": "Undervolt",
+    "power-limits": "Power Limits",
+    "power-timing": "Time Constants",
+    "thermal": "Thermal Limits",
+    "clocks-cpu": "CPU Clocks",
+    "clocks-gpu": "iGPU Clocks",
+    "current-cpu": "CPU & SoC VRM Current",
+    "current-gpu": "iGPU VRM Current",
+    "undervolt-global": "Global Curve Optimizer",
+    "undervolt-cores": "Per-Core Curve Optimizer",
     "settings": "Settings",
 }
 
@@ -70,42 +105,64 @@ def build_main_window(app) -> Adw.ApplicationWindow:
 
     power_params = [m for m in ryzen.SETTINGS_PARAMS if m["category"] == "power"]
     timing_params = [m for m in ryzen.SETTINGS_PARAMS if m["category"] == "timing"]
-    view_stack.add_named(
-        _build_slider_page(
-            app, "Power", "battery-symbolic", "power",
-            [
-                ("Power Limits", "STAPM and PPT power envelope (values in mW, shown in W)", power_params),
-                ("Time Constants", "STAPM and Slow PPT averaging windows (seconds)", timing_params),
-            ],
-        ),
-        "power",
-    )
-
-    clocks_params = [m for m in ryzen.SETTINGS_PARAMS if m["category"] == "clocks"]
-    view_stack.add_named(
-        _build_slider_page(
-            app, "Clocks", "system-run-symbolic", "clocks",
-            [("Clockspeed Limits", "Manual overclock limits and engine frequency boundaries (MHz)", clocks_params)],
-        ),
-        "clocks",
-    )
-
-    current_params = [m for m in ryzen.SETTINGS_PARAMS if m["category"] == "current"]
-    view_stack.add_named(
-        _build_slider_page(
-            app, "Current", "thunderbolt-symbolic", "current",
-            [("Current Limits", "TDC and EDC current envelope (values in mA, shown in A)", current_params)],
-        ),
-        "current",
-    )
-
     thermal_params = [m for m in ryzen.SETTINGS_PARAMS if m["category"] == "thermal"]
+
     view_stack.add_named(
         _build_slider_page(
-            app, "Thermal", "sensors-temperature-symbolic", "thermal",
+            app, "Power Limits", "battery-symbolic", "power-limits",
+            [("Power Limits", "STAPM and PPT power envelope (values in mW, shown in W)", power_params)],
+        ),
+        "power-limits",
+    )
+    view_stack.add_named(
+        _build_slider_page(
+            app, "Time Constants", "preferences-system-time-symbolic", "power-timing",
+            [("Time Constants", "STAPM, Slow PPT, and PROCHOT averaging windows", timing_params)],
+        ),
+        "power-timing",
+    )
+    view_stack.add_named(
+        _build_slider_page(
+            app, "Thermal Limits", "sensors-temperature-symbolic", "thermal",
             [("Temperature Limits", "CPU and skin temperature ceilings (°C)", thermal_params)],
         ),
         "thermal",
+    )
+
+    clocks_params = [m for m in ryzen.SETTINGS_PARAMS if m["category"] == "clocks"]
+    clocks_cpu = [m for m in clocks_params if not m.get("is_gpu")]
+    clocks_gpu = [m for m in clocks_params if m.get("is_gpu")]
+    view_stack.add_named(
+        _build_slider_page(
+            app, "CPU Clocks", "power-profile-performance-symbolic", "clocks-cpu",
+            [("CPU Clocks", "Manual CPU OC clock and SoC, FCLK, and LCLK frequency limits (MHz)", clocks_cpu)],
+        ),
+        "clocks-cpu",
+    )
+    view_stack.add_named(
+        _build_slider_page(
+            app, "iGPU Clocks", "power-profile-performance-symbolic", "clocks-gpu",
+            [("iGPU Clocks", "Integrated graphics and Video Core Next frequency limits (MHz)", clocks_gpu)],
+        ),
+        "clocks-gpu",
+    )
+
+    current_params = [m for m in ryzen.SETTINGS_PARAMS if m["category"] == "current"]
+    current_cpu = [m for m in current_params if not m.get("is_gpu")]
+    current_gpu = [m for m in current_params if m.get("is_gpu")]
+    view_stack.add_named(
+        _build_slider_page(
+            app, "CPU & SoC VRM Current", "ac-adapter-symbolic", "current-cpu",
+            [("CPU & SoC VRM Limits", "VDD, SoC, CVIP, and PSI current limits plus manual OC voltage", current_cpu)],
+        ),
+        "current-cpu",
+    )
+    view_stack.add_named(
+        _build_slider_page(
+            app, "iGPU VRM Current", "ac-adapter-symbolic", "current-gpu",
+            [("iGPU VRM Limits", "Graphics TDC, EDC, and PSI3 current limits (values in mA, shown in A)", current_gpu)],
+        ),
+        "current-gpu",
     )
 
     undervolt_params = [m for m in ryzen.SETTINGS_PARAMS if m["category"] == "undervolt"]
@@ -113,13 +170,17 @@ def build_main_window(app) -> Adw.ApplicationWindow:
     co_per_core = [m for m in undervolt_params if m["param"].startswith("set-coper-")]
     view_stack.add_named(
         _build_slider_page(
-            app, "Undervolt", "computer-symbolic", "undervolt",
-            [
-                ("Global Curve Optimizer", "All-core and integrated GPU offset (negative for undervolt, positive for overvolt)", co_global),
-                ("Per Core Curve Optimizer", "Individual CPU core offsets", co_per_core),
-            ],
+            app, "Global Curve Optimizer", "preferences-other-symbolic", "undervolt-global",
+            [("Global Curve Optimizer", "All-core and integrated GPU offset (negative for undervolt, positive for overvolt)", co_global)],
         ),
-        "undervolt",
+        "undervolt-global",
+    )
+    view_stack.add_named(
+        _build_slider_page(
+            app, "Per-Core Curve Optimizer", "view-list-symbolic", "undervolt-cores",
+            [("Per-Core Curve Optimizer", "Individual CPU core offsets", co_per_core)],
+        ),
+        "undervolt-cores",
     )
 
     view_stack.add_named(_build_settings_page(app), "settings")
@@ -127,9 +188,9 @@ def build_main_window(app) -> Adw.ApplicationWindow:
     # Collapsible Sidebar Split View
     split_view = Adw.OverlaySplitView()
     split_view.set_sidebar_position(Gtk.PackType.START)
-    split_view.set_min_sidebar_width(200)
-    split_view.set_max_sidebar_width(250)
-    split_view.set_sidebar_width_fraction(0.20)
+    split_view.set_min_sidebar_width(220)
+    split_view.set_max_sidebar_width(275)
+    split_view.set_sidebar_width_fraction(0.22)
     split_view.set_show_sidebar(True)
     app.split_view = split_view
 
@@ -147,6 +208,17 @@ def build_main_window(app) -> Adw.ApplicationWindow:
     sidebar_header.pack_end(app.menu_btn)
     sidebar_box.append(sidebar_header)
 
+    # Compact keyword search bar at top of sidebar (matching arch-gtk)
+    search_wrap = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+    search_wrap.add_css_class("sidebar-search-wrap")
+    sidebar_search = Gtk.SearchEntry()
+    sidebar_search.set_hexpand(True)
+    sidebar_search.set_placeholder_text("Search settings…")
+    sidebar_search.set_tooltip_text("Filter sidebar by name or keyword (Ctrl+F)")
+    search_wrap.append(sidebar_search)
+    sidebar_box.append(search_wrap)
+    app.sidebar_search = sidebar_search
+
     nav_scroll = Gtk.ScrolledWindow()
     nav_scroll.set_vexpand(True)
     nav_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -157,6 +229,10 @@ def build_main_window(app) -> Adw.ApplicationWindow:
     sidebar_box.append(nav_scroll)
 
     nav_buttons: dict[str, Gtk.Button] = {}
+    nav_keywords: dict[str, str] = {}
+    nav_parent_cat: dict[str, str] = {}
+    cat_widgets: dict[str, dict] = {}
+    saved_expanded = set(app.ui_settings.get("sidebar_expanded") or [])
 
     def _select_page(page_id: str) -> None:
         view_stack.set_visible_child_name(page_id)
@@ -166,10 +242,21 @@ def build_main_window(app) -> Adw.ApplicationWindow:
             else:
                 btn.remove_css_class("active")
 
-    for page_id, label, icon_name in NAV_ITEMS:
+        parent_cat = nav_parent_cat.get(page_id)
+        for cname, info in cat_widgets.items():
+            is_owner = cname == parent_cat
+            info["active_dot"].set_visible(is_owner)
+            if is_owner:
+                info["header_btn"].add_css_class("has-active")
+            else:
+                info["header_btn"].remove_css_class("has-active")
+
+    def _make_nav_button(page_id: str, label: str, icon_name: str, is_child: bool = False) -> Gtk.Button:
         btn = Gtk.Button()
         btn.add_css_class("flat")
         btn.add_css_class("sidebar-nav-btn")
+        if is_child:
+            btn.add_css_class("sidebar-child-btn")
 
         inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         ic = Gtk.Image.new_from_icon_name(icon_name)
@@ -184,7 +271,171 @@ def build_main_window(app) -> Adw.ApplicationWindow:
         btn.set_child(inner)
         btn.connect("clicked", lambda _b, pid=page_id: _select_page(pid))
         nav_buttons[page_id] = btn
-        nav_container.append(btn)
+        return btn
+
+    # Top ungrouped items (Dashboard, Profiles) with horizontal separator below (matching arch-gtk)
+    for page_id, label, icon_name, keywords in TOP_NAV_ITEMS:
+        nav_container.append(_make_nav_button(page_id, label, icon_name, is_child=False))
+        nav_keywords[page_id] = f"{label.lower()} {keywords}"
+
+    top_sep = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+    top_sep.add_css_class("sidebar-section-sep")
+    nav_container.append(top_sep)
+
+    # Collapsible dropdown categories (matching arch-gtk)
+    def _set_category_expanded(cat_name: str, expanded: bool, persist: bool = True) -> None:
+        info = cat_widgets.get(cat_name)
+        if not info:
+            return
+        info["revealer"].set_reveal_child(expanded)
+        info["chevron"].set_from_icon_name("pan-down-symbolic" if expanded else "pan-end-symbolic")
+        if expanded:
+            info["header_btn"].add_css_class("expanded")
+        else:
+            info["header_btn"].remove_css_class("expanded")
+        if persist:
+            info["user_expanded"] = expanded
+            app.ui_settings["sidebar_expanded"] = [
+                k for k, v in cat_widgets.items() if v["user_expanded"]
+            ]
+            app._save_ui_settings()
+
+    for cat_title, cat_icon, entries in SIDEBAR_CATEGORIES:
+        cat_wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+
+        hdr_btn = Gtk.Button()
+        hdr_btn.add_css_class("flat")
+        hdr_btn.add_css_class("sidebar-cat-btn")
+
+        hdr_inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        ic = Gtk.Image.new_from_icon_name(cat_icon)
+        ic.add_css_class("sidebar-cat-icon")
+        hdr_inner.append(ic)
+
+        lbl = Gtk.Label(label=cat_title)
+        lbl.add_css_class("sidebar-cat-label")
+        lbl.set_halign(Gtk.Align.START)
+        lbl.set_hexpand(True)
+        hdr_inner.append(lbl)
+
+        active_dot = Gtk.Box()
+        active_dot.add_css_class("sidebar-cat-dot")
+        active_dot.set_valign(Gtk.Align.CENTER)
+        active_dot.set_visible(False)
+        hdr_inner.append(active_dot)
+
+        is_open = cat_title in saved_expanded
+        chevron = Gtk.Image.new_from_icon_name("pan-down-symbolic" if is_open else "pan-end-symbolic")
+        chevron.add_css_class("sidebar-chevron")
+        hdr_inner.append(chevron)
+
+        hdr_btn.set_child(hdr_inner)
+        cat_wrap.append(hdr_btn)
+
+        revealer = Gtk.Revealer()
+        revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
+        revealer.set_transition_duration(180)
+        revealer.set_reveal_child(is_open)
+
+        children_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        children_box.add_css_class("sidebar-children-box")
+
+        child_ids: list[str] = []
+        for page_id, label, icon_name, keywords in entries:
+            cbtn = _make_nav_button(page_id, label, icon_name, is_child=True)
+            nav_keywords[page_id] = f"{label.lower()} {cat_title.lower()} {keywords}"
+            nav_parent_cat[page_id] = cat_title
+            children_box.append(cbtn)
+            child_ids.append(page_id)
+
+        revealer.set_child(children_box)
+        cat_wrap.append(revealer)
+        nav_container.append(cat_wrap)
+
+        if is_open:
+            hdr_btn.add_css_class("expanded")
+
+        cat_widgets[cat_title] = {
+            "wrap": cat_wrap,
+            "header_btn": hdr_btn,
+            "chevron": chevron,
+            "active_dot": active_dot,
+            "revealer": revealer,
+            "child_ids": child_ids,
+            "user_expanded": is_open,
+        }
+
+        hdr_btn.connect(
+            "clicked",
+            lambda _b, cname=cat_title: _set_category_expanded(
+                cname, not cat_widgets[cname]["revealer"].get_reveal_child(), persist=True
+            ),
+        )
+
+    # Empty search placeholder (matching arch-gtk)
+    empty_search = Adw.StatusPage()
+    empty_search.set_icon_name("edit-find-symbolic")
+    empty_search.set_title("No Match")
+    empty_search.set_description("Try another keyword")
+    empty_search.add_css_class("compact")
+    empty_search.set_visible(False)
+    nav_container.append(empty_search)
+
+    # Live keyword search across top items + collapsible categories
+    settings_kw = "settings preferences boot persistence guard timer enthusiast reset factory refresh rate accent theme color about"
+
+    def _on_search_changed(entry: Gtk.SearchEntry) -> None:
+        q = entry.get_text().strip().lower()
+        tokens = q.split() if q else []
+        any_visible = False
+
+        for page_id, _lbl, _ic, _kw in TOP_NAV_ITEMS:
+            match = (not tokens) or all(t in nav_keywords[page_id] for t in tokens)
+            nav_buttons[page_id].set_visible(match)
+            if match:
+                any_visible = True
+
+        top_sep.set_visible(not tokens)
+
+        for cname, info in cat_widgets.items():
+            cat_has_match = False
+            for pid in info["child_ids"]:
+                match = (not tokens) or all(t in nav_keywords[pid] for t in tokens)
+                nav_buttons[pid].set_visible(match)
+                if match:
+                    cat_has_match = True
+                    any_visible = True
+
+            if tokens:
+                info["wrap"].set_visible(cat_has_match)
+                if cat_has_match:
+                    _set_category_expanded(cname, True, persist=False)
+            else:
+                info["wrap"].set_visible(True)
+                _set_category_expanded(cname, info["user_expanded"], persist=False)
+
+        if tokens and all(t in settings_kw for t in tokens):
+            any_visible = True
+
+        empty_search.set_visible(bool(tokens) and not any_visible)
+
+    def _on_search_activate(entry: Gtk.SearchEntry) -> None:
+        q = entry.get_text().strip().lower()
+        if not q:
+            return
+        tokens = q.split()
+        for page_id, kw in nav_keywords.items():
+            if all(t in kw for t in tokens):
+                parent = nav_parent_cat.get(page_id)
+                if parent:
+                    _set_category_expanded(parent, True, persist=True)
+                _select_page(page_id)
+                return
+        if all(t in settings_kw for t in tokens):
+            _select_page("settings")
+
+    sidebar_search.connect("search-changed", _on_search_changed)
+    sidebar_search.connect("activate", _on_search_activate)
 
     # Pinned bottom Settings button (matching arch-gtk)
     footer_sep = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
