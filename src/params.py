@@ -1,6 +1,8 @@
-"""Parameter definitions and CPU family capability checks"""
+"""Parameter definitions and CPU family capability checks."""
 import os
 import re
+
+from system import is_sysfs_gfx_clk_available
 
 # Settings parameters list
 SETTINGS_PARAMS = [
@@ -233,7 +235,6 @@ SETTINGS_PARAMS = [
         "value_key": "CPU OC VOLT",
         "is_cpu": True,
     },
-
     # GFX Forced Clock
     {
         "param": "gfx-clk",
@@ -329,7 +330,6 @@ SETTINGS_PARAMS = [
         "value_key": "LCLK LIMIT (MIN)",
         "is_cpu": True,
     },
-
     # VRM CVIP Current Limit
     {
         "param": "vrmcvip-current",
@@ -354,24 +354,86 @@ SETTINGS_PARAMS = [
 ]
 
 
-def _get_physical_core_count() -> int:
-    """Count physical CPU cores on the system (read from topology sysfs)"""
+_physical_core_topology_cache: list[dict] | None = None
+
+
+def get_physical_core_topology() -> list[dict]:
+    """Read physical CPU cores and their hardware CCD/CCX/core topology from sysfs.
+
+    Each entry corresponds to UI core index 0..N-1 and contains:
+      - ui_idx: 0-based index shown in the UI (set-coper-{ui_idx})
+      - core_id: hardware core_id from sysfs topology
+      - l3_rank: 0-based L3 cache domain (CCD on Zen 3/4/5, CCX on Zen 2)
+    """
+    global _physical_core_topology_cache
+    if _physical_core_topology_cache is not None:
+        return _physical_core_topology_cache
+
+    seen_lists: set[str] = set()
+    raw_cores: list[tuple[int, int, int | None]] = []
+    cpu_total = os.cpu_count() or 1
+
     try:
-        cores = set()
-        for i in range(os.cpu_count() or 1):
-            path = f'/sys/devices/system/cpu/cpu{i}/topology/core_cpus_list'
-            if os.path.exists(path):
-                with open(path) as f:
-                    cores.add(f.read().strip())
-        if cores:
-            return len(cores)
+        for cpu in range(cpu_total):
+            base = f"/sys/devices/system/cpu/cpu{cpu}"
+            ccl_path = f"{base}/topology/core_cpus_list"
+            if not os.path.exists(ccl_path):
+                continue
+            with open(ccl_path, "r") as f:
+                ccl = f.read().strip()
+            if ccl in seen_lists:
+                continue
+            seen_lists.add(ccl)
+
+            core_id = len(raw_cores)
+            cid_path = f"{base}/topology/core_id"
+            if os.path.exists(cid_path):
+                try:
+                    with open(cid_path, "r") as f:
+                        core_id = int(f.read().strip())
+                except ValueError:
+                    pass
+
+            l3_id: int | None = None
+            l3_path = f"{base}/cache/index3/id"
+            if os.path.exists(l3_path):
+                try:
+                    with open(l3_path, "r") as f:
+                        l3_id = int(f.read().strip())
+                except ValueError:
+                    pass
+
+            raw_cores.append((cpu, core_id, l3_id))
     except Exception:
         pass
-    count = os.cpu_count()
-    return count if count else 8
+
+    if not raw_cores:
+        count = os.cpu_count() or 8
+        _physical_core_topology_cache = [
+            {"ui_idx": i, "core_id": i, "l3_rank": i // 8}
+            for i in range(count)
+        ]
+        return _physical_core_topology_cache
+
+    raw_cores.sort(key=lambda item: item[0])
+    distinct_l3 = sorted({l3 for _, _, l3 in raw_cores if l3 is not None})
+    l3_to_rank = {l3: idx for idx, l3 in enumerate(distinct_l3)}
+
+    topo: list[dict] = []
+    for ui_idx, (_cpu, core_id, l3_id) in enumerate(raw_cores):
+        l3_rank = l3_to_rank[l3_id] if l3_id is not None else (core_id // 8)
+        topo.append({"ui_idx": ui_idx, "core_id": core_id, "l3_rank": l3_rank})
+
+    _physical_core_topology_cache = topo
+    return _physical_core_topology_cache
 
 
-# Add Curve Optimizer options to list
+def _get_physical_core_count() -> int:
+    """Count physical CPU cores on the system from topology sysfs."""
+    return len(get_physical_core_topology())
+
+
+# Add Curve Optimizer options
 SETTINGS_PARAMS.append({
     "param": "set-coall",
     "label": "All Cores Offset",
@@ -381,7 +443,7 @@ SETTINGS_PARAMS.append({
     "category": "undervolt",
     "value_key": "COALL",
     "default": 0,
-    "is_cpu": True
+    "is_cpu": True,
 })
 
 SETTINGS_PARAMS.append({
@@ -393,132 +455,128 @@ SETTINGS_PARAMS.append({
     "category": "undervolt",
     "value_key": "COGFX",
     "default": 0,
-    "is_gpu": True
+    "is_gpu": True,
 })
 
-for i in range(_get_physical_core_count()):
+for _core_idx in range(_get_physical_core_count()):
     SETTINGS_PARAMS.append({
-        "param": f"set-coper-{i}",
-        "label": f"Core {i} Offset",
-        "desc": f"Curve Optimizer offset for Core {i}",
+        "param": f"set-coper-{_core_idx}",
+        "label": f"Core {_core_idx} Offset",
+        "desc": f"Curve Optimizer offset for Core {_core_idx}",
         "min": -30, "max": 30, "step": 1,
         "unit": "", "display_divisor": 1, "display_unit": "",
         "category": "undervolt",
-        "value_key": f"COPER_{i}",
+        "value_key": f"COPER_{_core_idx}",
         "default": 0,
-        "is_cpu": True
+        "is_cpu": True,
     })
+
+_cpuinfo_cache: tuple[str, int | None] | None = None
+
+
+def _get_cpuinfo() -> tuple[str, int | None]:
+    """Read and cache (lowercase model_name, cpu_family) from /proc/cpuinfo."""
+    global _cpuinfo_cache
+    if _cpuinfo_cache is not None:
+        return _cpuinfo_cache
+
+    model_name = ""
+    cpu_family: int | None = None
+    try:
+        with open("/proc/cpuinfo", "r") as f:
+            for line in f:
+                stripped = line.strip()
+                if not model_name and stripped.startswith("model name"):
+                    model_name = stripped.split(":", 1)[1].strip().lower()
+                elif cpu_family is None and stripped.startswith("cpu family"):
+                    try:
+                        cpu_family = int(stripped.split(":", 1)[1].strip())
+                    except ValueError:
+                        pass
+                if model_name and cpu_family is not None:
+                    break
+    except Exception:
+        pass
+
+    _cpuinfo_cache = (model_name, cpu_family)
+    return _cpuinfo_cache
+
+
+def _is_strix_phoenix_hawk(cpu_family: str) -> bool:
+    fam_lower = cpu_family.lower()
+    if any(k in fam_lower for k in ("strix", "phoenix", "hawk")):
+        return True
+    model_name, _ = _get_cpuinfo()
+    return any(code in model_name for code in ("370", "365", "375"))
 
 
 def _is_mobile_or_apu(cpu_family: str) -> bool:
-    """Check if CPU is a laptop or APU chip (kind of researched cpu models for this list)"""
+    """Check if CPU is a laptop or APU chip."""
     fam_lower = cpu_family.lower()
     apu_families = {
         "strix", "phoenix", "hawk", "rembrandt", "barcelo", "cezanne",
         "lucienne", "renoir", "picasso", "raven", "mendocino", "sabin",
         "kraken", "krackan", "sonoma", "dragon", "fire", "dali", "pollock",
-        "vangogh", "aerith", "sephiroth"
+        "vangogh", "aerith", "sephiroth",
     }
     if any(fam in fam_lower for fam in apu_families):
         return True
 
-    try:
-        with open("/proc/cpuinfo", "r") as f:
-            for line in f:
-                if line.strip().startswith("model name"):
-                    model_name = line.split(":", 1)[1].strip().lower()
-                    if "ryzen" in model_name:
-                        if (
-                            " ai " in model_name or
-                            " z1 " in model_name or
-                            " z1 extreme" in model_name or
-                            any(suffix in model_name for suffix in ["370", "365", "375"])
-                        ):
-                            return True
-                        if re.search(r"\b\d{3,4}(u|h|hs|hx|g|ge)\b", model_name):
-                            return True
-    except Exception:
-        pass
+    model_name, _ = _get_cpuinfo()
+    if "ryzen" in model_name:
+        if (
+            " ai " in model_name
+            or " z1 " in model_name
+            or " z1 extreme" in model_name
+            or any(suffix in model_name for suffix in ("370", "365", "375"))
+        ):
+            return True
+        if re.search(r"\b\d{3,4}(u|h|hs|hx|g|ge)\b", model_name):
+            return True
     return False
 
 
 def _is_zen3_or_newer() -> bool:
-    """Check if the CPU is Zen 3 or newer (Family 25 or higher in cpuinfo)"""
-    try:
-        with open("/proc/cpuinfo", "r") as f:
-            for line in f:
-                if line.strip().startswith("cpu family"):
-                    family_val = int(line.split(":", 1)[1].strip())
-                    return family_val >= 25
-    except Exception:
-        pass
+    """Check if the CPU is Zen 3 or newer (Family 25 or higher)."""
+    _, family_val = _get_cpuinfo()
+    if family_val is not None:
+        return family_val >= 25
     return True
-
-from system import is_sysfs_gfx_clk_available
 
 
 def is_parameter_supported(param: str, cpu_family: str, supported_params: set[str]) -> bool:
-    """Check if a parameter is supported on this CPU model"""
+    """Check if a parameter is supported on this CPU model."""
     if param.startswith("set-co"):
         if not _is_zen3_or_newer():
             return False
         if param == "set-cogfx":
             fam_lower = cpu_family.lower()
-            if "strix" in fam_lower or "phoenix" in fam_lower or "hawk" in fam_lower:
+            if _is_strix_phoenix_hawk(cpu_family) or any(
+                k in fam_lower for k in ("krackan", "kraken", "dragon", "fire")
+            ):
                 return False
-            try:
-                with open("/proc/cpuinfo", "r") as f:
-                    for line in f:
-                        if line.strip().startswith("model name"):
-                            model_name = line.split(":", 1)[1].strip().lower()
-                            if "370" in model_name or "365" in model_name or "375" in model_name:
-                                return False
-            except Exception:
-                pass
         return True
 
     if param in ("skin-temp-limit", "apu-skin-temp"):
-        if param == "apu-skin-temp":
-            fam_lower = cpu_family.lower()
-            if "strix" in fam_lower or "phoenix" in fam_lower or "hawk" in fam_lower:
-                return False
-            try:
-                with open("/proc/cpuinfo", "r") as f:
-                    for line in f:
-                        if line.strip().startswith("model name"):
-                            model_name = line.split(":", 1)[1].strip().lower()
-                            if "370" in model_name or "365" in model_name or "375" in model_name:
-                                return False
-            except Exception:
-                pass
+        if param == "apu-skin-temp" and _is_strix_phoenix_hawk(cpu_family):
+            return False
         if _is_mobile_or_apu(cpu_family):
             return True
 
     if param == "dgpu-skin-temp":
         fam_lower = cpu_family.lower()
-        if "strix" in fam_lower or "phoenix" in fam_lower or "hawk" in fam_lower:
+        if any(k in fam_lower for k in ("strix", "phoenix", "hawk")):
             return False
 
     if supported_params and param in supported_params:
         return True
 
     if param in ("oc-clk", "oc-volt"):
-        fam_lower = cpu_family.lower()
-        is_unlocked_hx = False
-        try:
-            with open("/proc/cpuinfo", "r") as f:
-                for line in f:
-                    if line.strip().startswith("model name"):
-                        model_name = line.split(":", 1)[1].strip().lower()
-                        if ("hx" in model_name or "hk" in model_name) and "ai " not in model_name:
-                            is_unlocked_hx = True
-                            break
-        except Exception:
-            pass
-        return is_unlocked_hx
+        model_name, _ = _get_cpuinfo()
+        return ("hx" in model_name or "hk" in model_name) and "ai " not in model_name
 
     if param in ("min-gfxclk", "max-gfxclk"):
-        return (supported_params and param in supported_params) or is_sysfs_gfx_clk_available()
+        return bool(supported_params and param in supported_params) or is_sysfs_gfx_clk_available()
 
     if param == "gfx-clk":
         igpu_indicators = {"gfx-clk", "gfx-clock", "max-gfxclk", "min-gfxclk", "vrmgfx-current", "vrmgfxmax_current"}

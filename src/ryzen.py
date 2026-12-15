@@ -1,71 +1,62 @@
-"""Backend logic for interacting with ryzenadj and system settings"""
-import os
-import re
+"""Backend logic for interacting with ryzenadj and system settings."""
 import json
 import logging
+import os
+import re
 import shutil
 import time
 
-# Import settings and parameters from other modules (re-export many for the ryzen.* facade used by the rest of the app)
-from params import (
+# Re-export symbols for the ryzen.* facade used by the rest of the app
+from params import (  # noqa: F401
     SETTINGS_PARAMS,
-    is_parameter_supported
+    _get_cpuinfo,
+    get_physical_core_topology,
+    is_parameter_supported,
 )
-from system import (
-    is_on_ac_power,
+from settings import (  # noqa: F401
+    CONFIG_FILE,
+    PROFILES_FILE,
+    SUDOERS_DROP_IN,
+    SYSTEM_CONFIG_DIR,
+    SYSTEM_CONFIG_FILE,
+    _hardware_lock,
+    _run_elevated,
+    factory_reset,
+    is_persistence_timer_enabled,
+    is_persistence_timer_installed,
+    is_service_enabled,
+    load_profiles,
+    load_settings,
+    remove_setting_from_startup,
+    remove_settings_from_startup,
+    save_profiles,
+    save_settings,
+    set_persistence_timer_enabled,
+    set_persistence_timer_interval,
+    set_service_enabled,
+    sync_system_settings,
+)
+from system import (  # noqa: F401
+    apply_gfx_clk_sysfs,
     check_system_lockdown_status,
     get_live_cpu_clock,
     get_live_gpu_clock,
-    is_sysfs_gfx_clk_available,
     get_sysfs_gfx_clk_hardware_range,
     get_sysfs_gfx_clk_limits,
-    apply_gfx_clk_sysfs
-)
-from settings import (
-    CONFIG_FILE,
-    PROFILES_FILE,
-    SYSTEM_CONFIG_DIR,
-    SYSTEM_CONFIG_FILE,
-    SUDOERS_DROP_IN,
-    _run_elevated,
-    _hardware_lock,
-    load_settings,
-    save_settings,
-    remove_setting_from_startup,
-    remove_settings_from_startup,
-    is_service_enabled,
-    sync_system_settings,
-    set_service_enabled,
-    factory_reset,
-    load_profiles,
-    save_profiles
+    is_on_ac_power,
+    is_sysfs_gfx_clk_available,
 )
 
 log = logging.getLogger(__name__)
 
 
 def is_ryzenadj_installed() -> bool:
-    """Check if ryzenadj command is installed on the system"""
+    """Check if ryzenadj command is installed on the system."""
     return shutil.which("ryzenadj") is not None
 
 
-def get_current_info() -> dict:
-    """Get active telemetry values from ryzenadj (researched how ryzenadj outputs table metrics)"""
-    metrics = {}
-    supported = set()
-    try:
-        res = _run_elevated(
-            ["ryzenadj", "-i"],
-            capture_output=True, text=True, timeout=10
-        )
-        if res.returncode == 0:
-            metrics = _parse_info_output(res.stdout)
-            supported = _parse_supported_params(res.stdout)
-        else:
-            log.debug("ryzenadj -i (refresh) failed: %s", res.stderr)
-    except Exception as e:
-        log.debug("Error running ryzenadj -i (refresh): %s", e)
-
+def _enrich_metrics(metrics: dict, supported: set[str]) -> dict:
+    """Augment ryzenadj telemetry with live GPU/CPU clocks and AMDGPU sysfs limits."""
     gpu_clk = get_live_gpu_clock()
     if gpu_clk is not None:
         metrics["GFX FORCED CLK"] = gpu_clk
@@ -76,8 +67,7 @@ def get_current_info() -> dict:
     if "GFX CLK LIMIT (MIN)" not in metrics and sysfs_min is not None:
         metrics["GFX CLK LIMIT (MIN)"] = sysfs_min
 
-    oc_supported = "oc-clk" in supported if supported else False
-    if oc_supported:
+    if supported and "oc-clk" in supported:
         cpu_clk = get_live_cpu_clock()
         if cpu_clk is not None:
             metrics["CPU OC CLK"] = cpu_clk
@@ -85,8 +75,25 @@ def get_current_info() -> dict:
     return metrics
 
 
+def get_current_info() -> dict:
+    """Get active telemetry values from ryzenadj and sysfs."""
+    metrics: dict = {}
+    supported: set[str] = set()
+    try:
+        res = _run_elevated(["ryzenadj", "-i"], capture_output=True, text=True, timeout=10)
+        if res.returncode == 0:
+            metrics = _parse_info_output(res.stdout)
+            supported = _parse_supported_params(res.stdout)
+        else:
+            log.debug("ryzenadj -i (refresh) failed: %s", res.stderr)
+    except Exception as e:
+        log.debug("Error running ryzenadj -i (refresh): %s", e)
+
+    return _enrich_metrics(metrics, supported)
+
+
 def _parse_cpu_family(stdout: str) -> str:
-    """Get CPU Family name from ryzenadj logs"""
+    """Get CPU Family name from ryzenadj output."""
     for line in stdout.splitlines():
         if line.startswith("CPU Family:"):
             return line.split(":", 1)[1].strip()
@@ -94,11 +101,9 @@ def _parse_cpu_family(stdout: str) -> str:
 
 
 def _parse_supported_params(stdout: str) -> set[str]:
-    """Parse supported parameters list from ryzenadj output"""
+    """Parse supported parameters from ryzenadj -i table output."""
     supported = set()
-    pattern = re.compile(
-        r"\|\s*(.+?)\s*\|\s*([\d\.\-]+)\s*\|\s*(.*?)\s*\|"
-    )
+    pattern = re.compile(r"\|\s*(.+?)\s*\|\s*([\d.\-]+)\s*\|\s*(.*?)\s*\|")
     for line in stdout.splitlines():
         m = pattern.match(line.strip())
         if m:
@@ -110,11 +115,9 @@ def _parse_supported_params(stdout: str) -> set[str]:
 
 
 def _parse_info_output(output: str) -> dict:
-    """Extract metrics from ryzenadj table (used research to build the regex matching for lines)"""
+    """Extract numeric metrics from the ryzenadj -i table."""
     metrics = {}
-    pattern = re.compile(
-        r"\|\s*(.+?)\s*\|\s*([\d\.\-]+)\s*\|\s*(.*?)\s*\|"
-    )
+    pattern = re.compile(r"\|\s*(.+?)\s*\|\s*([\d.\-]+)\s*\|\s*(.*?)\s*\|")
     for line in output.splitlines():
         m = pattern.match(line.strip())
         if m:
@@ -128,12 +131,9 @@ def _parse_info_output(output: str) -> dict:
 
 
 def get_cpu_family() -> str:
-    """Get CPU family string from ryzenadj"""
+    """Get CPU family string from ryzenadj."""
     try:
-        res = _run_elevated(
-            ["ryzenadj", "-i"],
-            capture_output=True, text=True, timeout=10
-        )
+        res = _run_elevated(["ryzenadj", "-i"], capture_output=True, text=True, timeout=10)
         if res.returncode == 0:
             return _parse_cpu_family(res.stdout)
     except Exception:
@@ -142,12 +142,9 @@ def get_cpu_family() -> str:
 
 
 def get_supported_parameters() -> set[str]:
-    """Get list of parameters ryzenadj supports"""
+    """Get set of parameters ryzenadj reports as supported."""
     try:
-        res = _run_elevated(
-            ["ryzenadj", "-i"],
-            capture_output=True, text=True, timeout=10
-        )
+        res = _run_elevated(["ryzenadj", "-i"], capture_output=True, text=True, timeout=10)
         if res.returncode == 0:
             return _parse_supported_params(res.stdout)
     except Exception as e:
@@ -156,70 +153,135 @@ def get_supported_parameters() -> set[str]:
 
 
 def get_initial_data() -> tuple[str, dict, set, bool]:
-    """Get CPU info and support metrics on startup"""
+    """Fetch CPU family, initial telemetry, supported params, and auth status on startup."""
     try:
         res = _run_elevated(["ryzenadj", "-i"], capture_output=True, text=True, timeout=15)
-        
-        if res.returncode != 0 and ("password is required" in res.stderr.lower() or "sudo:" in res.stderr.lower()):
+
+        stderr_lower = (res.stderr or "").lower()
+        if res.returncode != 0 and ("password is required" in stderr_lower or "sudo:" in stderr_lower):
             log.error("Authentication failed: ryzenadj requires root access.")
             return "Unknown", {}, set(), False
 
         cpu_family = _parse_cpu_family(res.stdout)
         info_dict = _parse_info_output(res.stdout)
         supported = _parse_supported_params(res.stdout)
+        _enrich_metrics(info_dict, supported)
         return cpu_family, info_dict, supported, True
     except Exception as e:
         log.error("Error getting initial data: %s", e)
         return "Unknown", {}, set(), False
 
 
-def _build_ryzenadj_args(settings: dict) -> list[str]:
-    """Build ryzenadj CLI arguments (researched how ryzenadj encodes Curve Optimizer offsets)"""
-    args = []
-    enable_oc = False
-    for param in settings:
-        if param in ("oc-clk", "oc-volt"):
-            enable_oc = True
-            break
-    if enable_oc:
-        args.append("--enable-oc")
+def _encode_coper(
+    core_idx: int,
+    value: int,
+    topology: list[dict] | None = None,
+    cpu_family_num: int | None = None,
+) -> int:
+    """Encode per-core Curve Optimizer value clamped to the safe [-30, +30] range.
+
+    AMD SMU SetDldoPsmMargin bit layout (matching ZenStates-Core MakeCoreMask):
+      - bits [31..28]: CCD / complex index (<< 28)
+      - bits [27..24]: CCX index (<< 24; used on Zen 2 multi-CCX, 0 on Zen 3/4/5)
+      - bits [23..20]: Core index within CCD/CCX (<< 20)
+      - bits [19..16]: 0 (reserved)
+      - bits [15..0]:  signed 16-bit offset (val & 0xFFFF)
+    """
+    if core_idx < 0:
+        raise ValueError(f"Invalid core index: {core_idx}")
+    val_int = max(-30, min(30, int(value)))
+
+    topo = topology if topology is not None else get_physical_core_topology()
+    if cpu_family_num is None:
+        _, cpu_family_num = _get_cpuinfo()
+
+    if core_idx < len(topo):
+        entry = topo[core_idx]
+        core_id = int(entry["core_id"])
+        l3_rank = int(entry["l3_rank"])
+    else:
+        core_id = core_idx
+        l3_rank = core_idx // 8
+
+    if cpu_family_num is not None and cpu_family_num < 25:
+        # Zen 2 (Family 17h / 23): 1 CCD, up to 2 CCXs x 4 cores
+        ccd = 0
+        ccx = l3_rank & 0xF
+        core_slot = (core_id % 4) & 0xF
+    else:
+        # Zen 3 / 4 / 5 (Family >= 25): 1 CCX per CCD/complex, up to 8 cores each
+        ccd = l3_rank & 0xF
+        ccx = 0
+        core_slot = (core_id % 8) & 0xF
+
+    return (ccd << 28) | (ccx << 24) | (core_slot << 20) | (val_int & 0xFFFF)
+
+
+def _build_ryzenadj_args(settings: dict) -> tuple[list[str], list[str]]:
+    """Build ryzenadj CLI args.
+
+    Returns (main_args, coper_args). Because ryzenadj parses --set-coper into a single
+    scalar u32 and applies it once per process, each core offset must be executed in its
+    own ryzenadj invocation when multiple cores are configured.
+    """
+    main_args: list[str] = []
+    coper_items: list[tuple[int, str]] = []
+
+    if any(p in ("oc-clk", "oc-volt") for p in settings):
+        main_args.append("--enable-oc")
 
     for param, value in settings.items():
-        val_int = int(value)
+        val_int = int(round(float(value)))
         if param == "set-coall":
             val_int = max(-30, min(30, val_int))
             encoded = (0x100000 - abs(val_int)) if val_int < 0 else val_int
-            args.append(f"--set-coall={encoded}")
+            main_args.append(f"--set-coall={encoded}")
         elif param == "set-cogfx":
             val_int = max(-30, min(30, val_int))
             encoded = (0x100000 - abs(val_int)) if val_int < 0 else val_int
-            args.append(f"--set-cogfx={encoded}")
+            main_args.append(f"--set-cogfx={encoded}")
         elif param.startswith("set-coper-"):
             core_idx = int(param.split("-")[-1])
-            val_int = max(-30, min(30, val_int))
-            if val_int < 0:
-                encoded = (core_idx << 20) | (0x100000 - abs(val_int))
-            else:
-                encoded = (core_idx << 20) | val_int
-            args.append(f"--set-coper={encoded}")
+            encoded = _encode_coper(core_idx, val_int)
+            coper_items.append((core_idx, f"--set-coper={encoded}"))
         elif param == "oc-volt":
             volts = val_int / 1000.0
-            vid = max(0, min(127, int((1.55 - volts) / 0.00625)))
-            args.append(f"--oc-volt={vid}")
+            vid = max(0, min(127, int(round((1.55 - volts) / 0.00625))))
+            main_args.append(f"--oc-volt={vid}")
         else:
-            args.append(f"--{param}={val_int}")
-    return args
+            main_args.append(f"--{param}={val_int}")
+
+    coper_items.sort(key=lambda item: item[0])
+    coper_args = [flag for _, flag in coper_items]
+    return main_args, coper_args
 
 
-def apply_settings(settings: dict, supported_params: set[str] = None, cpu_family: str = None, save: bool = True) -> tuple[bool, str]:
-    """Apply settings to hardware using ryzenadj or sysfs fallback (checks which parameters are natively supported)"""
+def _clean_ryzenadj_error(stdout: str, stderr: str) -> str:
+    err = (stderr or "") + "\n" + (stdout or "")
+    lines = [
+        line for line in err.splitlines()
+        if "ryzen_smu" not in line
+        and "Ryzen SMU" not in line
+        and "Executing" not in line
+        and "PrepareForSleep" not in line
+    ]
+    return "\n".join(lines).strip() or "ryzenadj returned error"
+
+
+def apply_settings(
+    settings: dict,
+    supported_params: set[str] | None = None,
+    cpu_family: str | None = None,
+    save: bool = True,
+) -> tuple[bool, str]:
+    """Apply settings to hardware using ryzenadj and AMDGPU sysfs fallback."""
     if not settings:
         return False, "No settings to apply."
 
     valid_param_names = {m["param"] for m in SETTINGS_PARAMS}
     unknown = [p for p in settings if p not in valid_param_names]
     if unknown:
-        log.warning("apply_settings: ignoring unknown/unexpected params: %s", unknown)
+        log.warning("apply_settings: ignoring unknown params: %s", unknown)
         settings = {k: v for k, v in settings.items() if k in valid_param_names}
 
     if supported_params is None:
@@ -236,11 +298,26 @@ def apply_settings(settings: dict, supported_params: set[str] = None, cpu_family
     if not settings:
         return False, "No valid settings to apply after filtering unsupported params."
 
-    GFX_CLK_PARAMS = ("min-gfxclk", "max-gfxclk")
+    # Enforce Curve Optimizer mutual exclusion at the backend layer too
+    has_coall = "set-coall" in settings
+    has_coper = any(p.startswith("set-coper-") for p in settings)
+    if has_coall and has_coper:
+        return False, "Cannot apply All-Core (set-coall) and Per-Core (set-coper) Curve Optimizer together."
+
+    # Clamp Curve Optimizer offsets before both hardware write and config persistence
+    sanitized_settings = {}
+    for k, v in settings.items():
+        if k == "set-coall" or k == "set-cogfx" or k.startswith("set-coper-"):
+            sanitized_settings[k] = max(-30, min(30, int(round(float(v)))))
+        else:
+            sanitized_settings[k] = v
+    settings = sanitized_settings
+
+    gfx_clk_params = ("min-gfxclk", "max-gfxclk")
     ryzenadj_native = {"min-gfxclk", "max-gfxclk"} & set(supported_params or [])
     sysfs_clk_settings = {
         p: v for p, v in settings.items()
-        if p in GFX_CLK_PARAMS and p not in ryzenadj_native
+        if p in gfx_clk_params and p not in ryzenadj_native
     }
     ryzenadj_settings = {k: v for k, v in settings.items() if k not in sysfs_clk_settings}
 
@@ -259,24 +336,31 @@ def apply_settings(settings: dict, supported_params: set[str] = None, cpu_family
             log.error("sysfs GFX clk fallback failed: %s", sysfs_msg)
 
     ryzenadj_ok = True
-    ryzenadj_msg = ""
+    ryzenadj_errors: list[str] = []
     if ryzenadj_settings:
-        cmd = ["ryzenadj"] + _build_ryzenadj_args(ryzenadj_settings)
-        print(f"\n[Ryzenadj-gtk] Executing hardware write command:\n  {' '.join(cmd)}\n", flush=True)
-        try:
-            res = _run_elevated(cmd, capture_output=True, text=True, timeout=15)
-            if res.returncode != 0:
-                err = (res.stderr or "") + "\n" + (res.stdout or "")
-                lines = [
-                    line for line in err.splitlines()
-                    if "ryzen_smu" not in line and "Ryzen SMU" not in line
-                    and "Executing" not in line and "PrepareForSleep" not in line
-                ]
-                ryzenadj_msg = "\n".join(lines).strip() or "ryzenadj returned error"
+        main_args, coper_args = _build_ryzenadj_args(ryzenadj_settings)
+        commands: list[list[str]] = []
+        if main_args:
+            if len(coper_args) == 1:
+                commands.append(["ryzenadj"] + main_args + coper_args)
+                coper_args = []
+            else:
+                commands.append(["ryzenadj"] + main_args)
+        for coper_flag in coper_args:
+            commands.append(["ryzenadj", coper_flag])
+
+        for cmd in commands:
+            log.info("Executing hardware write command: %s", " ".join(cmd))
+            try:
+                res = _run_elevated(cmd, capture_output=True, text=True, timeout=15)
+                if res.returncode != 0:
+                    ryzenadj_ok = False
+                    ryzenadj_errors.append(_clean_ryzenadj_error(res.stdout, res.stderr))
+                    break
+            except Exception as e:
                 ryzenadj_ok = False
-        except Exception as e:
-            ryzenadj_ok = False
-            ryzenadj_msg = str(e)
+                ryzenadj_errors.append(str(e))
+                break
 
     overall_ok = (ryzenadj_ok or not ryzenadj_settings) and (sysfs_ok or not sysfs_clk_settings)
     if overall_ok:
@@ -288,31 +372,27 @@ def apply_settings(settings: dict, supported_params: set[str] = None, cpu_family
             }
             current_saved.update(valid_applied)
             save_settings(current_saved)
-            if is_service_enabled():
-                if not sync_system_settings(current_saved):
-                    return True, "Settings applied, but failed to update boot configuration (/etc/ryzenadj-gtk/settings.json)."
-        return True, "Settings applied successfully."
-    else:
-        msgs = [m for m in (ryzenadj_msg, sysfs_msg) if m]
-        return False, "\n".join(msgs)
+            if (is_service_enabled() or is_persistence_timer_enabled()) and not sync_system_settings(current_saved):
+                return True, "Settings applied, but failed to update system configuration (/etc/ryzenadj-gtk/settings.json)."
+        return True, "Settings applied."
+
+    msgs = [m for m in (ryzenadj_errors + ([sysfs_msg] if sysfs_msg else [])) if m]
+    return False, "\n".join(msgs)
 
 
 def apply_preset(preset_name: str) -> tuple[bool, str]:
-    """Apply one of the default ryzenadj power presets"""
+    """Apply one of the built-in ryzenadj power presets."""
     if preset_name == "power-saving":
         cmd = ["ryzenadj", "--power-saving"]
     elif preset_name == "max-performance":
         cmd = ["ryzenadj", "--max-performance"]
     else:
         return False, f"Unknown preset: {preset_name}"
-    print(f"\n[Ryzenadj-gtk] Executing preset command:\n  {' '.join(cmd)}\n", flush=True)
+    log.info("Executing preset command: %s", " ".join(cmd))
     try:
         res = _run_elevated(cmd, capture_output=True, text=True, timeout=15)
         if res.returncode != 0:
-            err = res.stderr or ""
-            lines = [line for line in err.splitlines() if "ryzen_smu" not in line and "Ryzen SMU" not in line]
-            cleaned_err = "\n".join(lines).strip()
-            return False, cleaned_err or "ryzenadj returned error"
+            return False, _clean_ryzenadj_error(res.stdout, res.stderr)
         return True, f"Preset '{preset_name}' applied."
     except Exception as e:
         return False, str(e)
@@ -320,30 +400,33 @@ def apply_preset(preset_name: str) -> tuple[bool, str]:
 
 if __name__ == "__main__":
     import sys
-    if len(sys.argv) > 1 and sys.argv[1] == "--apply-saved":
+
+    if len(sys.argv) > 1 and "--apply-saved" in sys.argv[1:]:
+        once_mode = "--once" in sys.argv[1:]
         if os.path.exists(SYSTEM_CONFIG_FILE):
             try:
                 with open(SYSTEM_CONFIG_FILE, "r") as f:
-                    settings = json.load(f)
-                if settings:
-                    max_retries = 5
+                    saved_settings = json.load(f)
+                if isinstance(saved_settings, dict) and saved_settings:
+                    max_retries = 1 if once_mode else 5
                     for attempt in range(1, max_retries + 1):
-                        cpu_family, info, supported_params, auth_ok = get_initial_data()
+                        cpu_family, _info, supported_params, auth_ok = get_initial_data()
                         if auth_ok:
-                            ok, msg = apply_settings(settings, supported_params, cpu_family, save=False)
+                            ok, msg = apply_settings(saved_settings, supported_params, cpu_family, save=False)
                             if ok:
-                                print(f"Successfully applied ryzenadj and AMDGPU sysfs overdrive settings (attempt {attempt}).")
+                                print(f"Applied ryzenadj and AMDGPU sysfs settings (attempt {attempt}).")
                                 sys.exit(0)
-                            else:
-                                print(f"Attempt {attempt} failed to apply settings: {msg}")
+                            print(f"Attempt {attempt} failed to apply settings: {msg}")
                         else:
                             print(f"Attempt {attempt} failed: ryzenadj requires root/sudoers rules.")
 
                         if attempt < max_retries:
                             time.sleep(3)
                         else:
-                            print("All boot apply attempts failed.")
+                            print("All apply attempts failed.")
                             sys.exit(1)
+                else:
+                    sys.exit(0)
             except Exception as e:
                 print(f"Failed to apply system settings: {e}")
                 sys.exit(1)

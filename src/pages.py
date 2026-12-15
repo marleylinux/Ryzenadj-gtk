@@ -1,35 +1,59 @@
-"""Page layouts, dashboard, and profiles manager views"""
-import os
-import subprocess
+"""Page layouts, dashboard, profiles manager, and settings views."""
 import logging
+import os
+import pwd
+import subprocess
+import threading
+
+from gi.repository import Adw, GLib, Gtk, Pango
+
 import ryzen
-
-from gi.repository import Gtk, Adw, Gdk
-try:
-    from main import APP_VER
-except ImportError:
-    APP_VER = "1.8.4"
-
-
+from constants import APP_NAME, APP_VER, REPO_URL
 from widgets import (
-    get_cpu_name,
-    _fmt,
+    _build_section_header,
     _build_slider_row,
+    _fmt,
     _make_card_grid,
-    _build_section_header
+    get_cpu_name,
+    trigger_reboot_async,
 )
 
 log = logging.getLogger(__name__)
 
 
+def _add_row_icon(row: Adw.ActionRow, icon_name: str) -> None:
+    """Attach a symbolic icon prefix to an ActionRow/SwitchRow/ComboRow."""
+    icon = Gtk.Image.new_from_icon_name(icon_name)
+    icon.set_valign(Gtk.Align.CENTER)
+    row.add_prefix(icon)
+
+
+def _make_page_scaffold(name: str) -> tuple[Gtk.ScrolledWindow, Gtk.Box]:
+    scrolled = Gtk.ScrolledWindow()
+    scrolled.set_vexpand(True)
+    scrolled.set_name(name)
+
+    clamp = Adw.Clamp()
+    clamp.set_maximum_size(1000)
+    clamp.set_margin_top(24)
+    clamp.set_margin_bottom(32)
+    clamp.set_margin_start(16)
+    clamp.set_margin_end(16)
+    scrolled.set_child(clamp)
+
+    main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+    clamp.set_child(main_box)
+    return scrolled, main_box
+
+
 def build_dependency_missing_page(app) -> Adw.ToolbarView:
-    """Show error page when ryzenadj is not installed"""
+    """Show error page when ryzenadj is not installed."""
     toolbar = Adw.ToolbarView()
 
     header = Adw.HeaderBar()
     header.add_css_class("main-header")
     win_title = Adw.WindowTitle()
-    win_title.set_title("Ryzenadj-gtk")
+    win_title.set_title(APP_NAME)
     win_title.set_subtitle("Dependency Missing")
     header.set_title_widget(win_title)
     toolbar.add_top_bar(header)
@@ -40,10 +64,10 @@ def build_dependency_missing_page(app) -> Adw.ToolbarView:
     status.set_description(
         "The core dependency 'ryzenadj' is missing from your system.\n\n"
         "Ryzenadj-gtk is a graphical wrapper and requires the command-line tool to function.\n\n"
-        "Please install it from the AUR:\n"
-        "  • yay -S ryzenadj (Recommended)\n"
-        "  • yay -S ryzenadj-git (Alternative)\n\n"
-        "After installing, please restart this application."
+        "Install it from the AUR:\n"
+        "  - yay -S ryzenadj (Recommended)\n"
+        "  - yay -S ryzenadj-git (Alternative)\n\n"
+        "After installing, restart this application."
     )
 
     toolbar.set_content(status)
@@ -59,7 +83,7 @@ def build_auth_required_page(app) -> Adw.ToolbarView:
     header = Adw.HeaderBar()
     header.add_css_class("main-header")
     win_title = Adw.WindowTitle()
-    win_title.set_title("Ryzenadj-gtk")
+    win_title.set_title(APP_NAME)
     win_title.set_subtitle("System Configuration Required")
     header.set_title_widget(win_title)
     toolbar.add_top_bar(header)
@@ -82,7 +106,6 @@ def build_auth_required_page(app) -> Adw.ToolbarView:
         current_user = os.environ.get("USER") or os.environ.get("LOGNAME") or ""
         if not current_user:
             try:
-                import pwd
                 current_user = pwd.getpwuid(os.getuid()).pw_name
             except Exception:
                 current_user = ""
@@ -101,6 +124,12 @@ cat > "$TMP" << 'INNEREOF'
 {current_user} ALL=(ALL) NOPASSWD: /usr/bin/systemctl enable --now ryzenadj-gtk-apply.service
 {current_user} ALL=(ALL) NOPASSWD: /usr/bin/systemctl disable --now ryzenadj-gtk-apply.service
 {current_user} ALL=(ALL) NOPASSWD: /usr/bin/systemctl is-enabled ryzenadj-gtk-apply.service
+{current_user} ALL=(ALL) NOPASSWD: /usr/bin/systemctl enable ryzenadj-gtk-persist.timer
+{current_user} ALL=(ALL) NOPASSWD: /usr/bin/systemctl disable ryzenadj-gtk-persist.timer
+{current_user} ALL=(ALL) NOPASSWD: /usr/bin/systemctl enable --now ryzenadj-gtk-persist.timer
+{current_user} ALL=(ALL) NOPASSWD: /usr/bin/systemctl disable --now ryzenadj-gtk-persist.timer
+{current_user} ALL=(ALL) NOPASSWD: /usr/bin/systemctl is-enabled ryzenadj-gtk-persist.timer
+{current_user} ALL=(ALL) NOPASSWD: /usr/share/ryzenadj-gtk/ryzenadj-gtk-timer.sh
 {current_user} ALL=(ALL) NOPASSWD: /usr/bin/tee /sys/class/drm/card*/device/pp_od_clk_voltage
 {current_user} ALL=(ALL) NOPASSWD: /usr/bin/tee /sys/class/drm/card*/device/power_dpm_force_performance_level
 INNEREOF
@@ -113,16 +142,32 @@ else
     exit 1
 fi
 """
-        try:
-            res = subprocess.run(["pkexec", "sh", "-c", script])
-            if res.returncode == 0:
-                app._retry_auth()
-            else:
-                if app and hasattr(app, "_show_toast"):
-                    app._show_toast(f"Authorization failed (Code {res.returncode})", is_error=True)
-        except Exception as e:
-            if app and hasattr(app, "_show_toast"):
-                app._show_toast(f"Error launching pkexec: {e}", is_error=True)
+        btn_fix.set_sensitive(False)
+
+        def _run_pkexec():
+            try:
+                res = subprocess.run(["pkexec", "sh", "-c", script], capture_output=True, text=True)
+                rc = res.returncode
+                err = None
+            except Exception as e:
+                rc = -1
+                err = str(e)
+
+            def _done():
+                btn_fix.set_sensitive(True)
+                if err:
+                    if app and hasattr(app, "_show_toast"):
+                        app._show_toast(f"Error launching pkexec: {err}", is_error=True)
+                elif rc == 0:
+                    app._retry_auth()
+                else:
+                    if app and hasattr(app, "_show_toast"):
+                        app._show_toast(f"Authorization failed (Code {rc})", is_error=True)
+                return False
+
+            GLib.idle_add(_done)
+
+        threading.Thread(target=_run_pkexec, daemon=True).start()
 
     btn_fix.connect("clicked", on_fix)
 
@@ -131,11 +176,7 @@ fi
     btn_reboot.add_css_class("pill")
     btn_reboot.set_halign(Gtk.Align.CENTER)
     btn_reboot.set_margin_top(8)
-
-    def on_reboot(_b):
-        subprocess.run(["pkexec", "systemctl", "reboot"], check=False)
-
-    btn_reboot.connect("clicked", on_reboot)
+    btn_reboot.connect("clicked", lambda _b: trigger_reboot_async(app))
 
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
     box.append(btn_fix)
@@ -147,39 +188,28 @@ fi
 
 
 def _build_dashboard_page(app) -> Gtk.ScrolledWindow:
-    """Build system telemetry dashboard with live graph bars"""
+    """Build system telemetry dashboard with live usage cards."""
     app._dashboard_cards = []
+    scrolled, main_box = _make_page_scaffold("dashboard")
 
-    scrolled = Gtk.ScrolledWindow()
-    scrolled.set_vexpand(True)
-    scrolled.set_name("dashboard")
-    scrolled.get_title = lambda: "Dashboard"
+    # Hero Banner (matching arch-gtk CenterBox structure)
+    hero_center = Gtk.CenterBox()
+    hero_center.add_css_class("hero-box")
 
-    clamp = Adw.Clamp()
-    clamp.set_maximum_size(1000)
-    clamp.set_margin_top(24)
-    clamp.set_margin_bottom(32)
-    clamp.set_margin_start(16)
-    clamp.set_margin_end(16)
-    scrolled.set_child(clamp)
+    hero_start = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    hero_start.set_valign(Gtk.Align.CENTER)
 
-    main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-    clamp.set_child(main_box)
-
-    hero_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
-    hero_box.add_css_class("hero-box")
-    hero_box.set_halign(Gtk.Align.FILL)
-
-    status_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-    status_box.set_valign(Gtk.Align.CENTER)
-    status_pill = Gtk.Label(label="● Live")
-    status_pill.add_css_class("live-status-pill")
-    status_box.append(status_pill)
-    hero_box.append(status_box)
+    app.live_badge = Gtk.Label(label="● Live")
+    app.live_badge.add_css_class("live-status-pill")
+    if app.ui_settings.get("refresh_interval", 1000) == 0:
+        app.live_badge.set_label("● Manual")
+        app.live_badge.add_css_class("off")
+    hero_start.append(app.live_badge)
+    hero_center.set_start_widget(hero_start)
 
     center_content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
-    center_content.set_hexpand(True)
     center_content.set_halign(Gtk.Align.CENTER)
+    center_content.set_valign(Gtk.Align.CENTER)
 
     hero_icon = Gtk.Image.new_from_icon_name("system-run-symbolic")
     hero_icon.set_pixel_size(48)
@@ -194,29 +224,29 @@ def _build_dashboard_page(app) -> Gtk.ScrolledWindow:
     title_lbl.set_halign(Gtk.Align.START)
     text_box.append(title_lbl)
 
-    subtitle_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+    subtitle_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
 
     subtitle_lbl = Gtk.Label(label="Active monitoring for")
     subtitle_lbl.add_css_class("hero-subtitle")
     subtitle_box.append(subtitle_lbl)
 
     cpu_badge = Gtk.Label(label=get_cpu_name())
+    cpu_badge.set_ellipsize(Pango.EllipsizeMode.END)
     cpu_badge.add_css_class("hero-cpu-badge")
     subtitle_box.append(cpu_badge)
 
     text_box.append(subtitle_box)
     center_content.append(text_box)
-    hero_box.append(center_content)
+    hero_center.set_center_widget(center_content)
+    main_box.append(hero_center)
 
-    right_spacer = Gtk.Box()
-    right_spacer.set_size_request(80, -1)
-    hero_box.append(right_spacer)
-    main_box.append(hero_box)
-
+    # Lockdown diagnostic warning banner
     diagnostic_card = Adw.ActionRow()
+    diagnostic_card.set_use_markup(False)
     diagnostic_card.set_title("System Memory Lockdown Detected")
     diagnostic_card.set_subtitle("Secure Boot or Kernel Lockdown is active, which blocks ryzenadj from writing parameters to SMU.")
     diagnostic_card.add_css_class("diagnostic-warning-row")
+    _add_row_icon(diagnostic_card, "dialog-warning-symbolic")
     diagnostic_card.set_visible(False)
 
     app.diagnostic_banner = diagnostic_card
@@ -230,63 +260,43 @@ def _build_dashboard_page(app) -> Gtk.ScrolledWindow:
 
     grp_power = Adw.PreferencesGroup()
     grp_power.add_css_class("dashboard-group")
-
-    power_grid = _make_card_grid(app, [
-        ("STAPM VALUE",   "STAPM LIMIT",    "STAPM",     "W", "battery-symbolic"),
-        ("PPT VALUE FAST","PPT LIMIT FAST", "PPT Fast",  "W", "battery-symbolic"),
-        ("PPT VALUE SLOW","PPT LIMIT SLOW", "PPT Slow",  "W", "battery-symbolic"),
-        ("PPT VALUE APU", "PPT LIMIT APU",  "APU PPT",   "W", "battery-symbolic"),
-    ])
-    grp_power.add(power_grid)
+    grp_power.add(_make_card_grid(app, [
+        ("STAPM VALUE", "STAPM LIMIT", "STAPM", "W", "battery-symbolic"),
+        ("PPT VALUE FAST", "PPT LIMIT FAST", "PPT Fast", "W", "battery-symbolic"),
+        ("PPT VALUE SLOW", "PPT LIMIT SLOW", "PPT Slow", "W", "battery-symbolic"),
+        ("PPT VALUE APU", "PPT LIMIT APU", "APU PPT", "W", "battery-symbolic"),
+    ]))
     main_box.append(grp_power)
 
     main_box.append(_build_section_header("Electrical Current", "thunderbolt-symbolic"))
 
     grp_current = Adw.PreferencesGroup()
     grp_current.add_css_class("dashboard-group")
-
-    current_grid = _make_card_grid(app, [
+    grp_current.add(_make_card_grid(app, [
         ("TDC VALUE VDD", "TDC LIMIT VDD", "TDC VDD", "A", "thunderbolt-symbolic"),
         ("TDC VALUE SOC", "TDC LIMIT SOC", "TDC SoC", "A", "thunderbolt-symbolic"),
         ("EDC VALUE VDD", "EDC LIMIT VDD", "EDC VDD", "A", "thunderbolt-symbolic"),
         ("EDC VALUE SOC", "EDC LIMIT SOC", "EDC SoC", "A", "thunderbolt-symbolic"),
-    ])
-    grp_current.add(current_grid)
+    ]))
     main_box.append(grp_current)
 
     main_box.append(_build_section_header("Thermal Status", "sensors-temperature-symbolic"))
 
     grp_thermal = Adw.PreferencesGroup()
     grp_thermal.add_css_class("dashboard-group")
-
-    thermal_flow = _make_card_grid(app, [
-        ("THM VALUE CORE", "THM LIMIT CORE", "CPU Die",       "°C", "sensors-temperature-symbolic"),
-        ("STT VALUE APU",  "STT LIMIT APU",  "APU Skin",      "°C", "sensors-temperature-symbolic"),
-        ("STT VALUE dGPU", "STT LIMIT dGPU", "dGPU Skin",     "°C", "sensors-temperature-symbolic"),
-    ])
-    grp_thermal.add(thermal_flow)
+    grp_thermal.add(_make_card_grid(app, [
+        ("THM VALUE CORE", "THM LIMIT CORE", "CPU Die", "°C", "sensors-temperature-symbolic"),
+        ("STT VALUE APU", "STT LIMIT APU", "APU Skin", "°C", "sensors-temperature-symbolic"),
+        ("STT VALUE dGPU", "STT LIMIT dGPU", "dGPU Skin", "°C", "sensors-temperature-symbolic"),
+    ]))
     main_box.append(grp_thermal)
 
     return scrolled
 
 
 def _build_settings_page(app) -> Gtk.ScrolledWindow:
-    """Build settings page containing automation, persistence, startup and tuning, and about sections"""
-    scrolled = Gtk.ScrolledWindow()
-    scrolled.set_vexpand(True)
-    scrolled.set_name("settings")
-    scrolled.get_title = lambda: "Settings"
-
-    clamp = Adw.Clamp()
-    clamp.set_maximum_size(1000)
-    clamp.set_margin_top(24)
-    clamp.set_margin_bottom(32)
-    clamp.set_margin_start(16)
-    clamp.set_margin_end(16)
-    scrolled.set_child(clamp)
-
-    main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-    clamp.set_child(main_box)
+    """Build settings page containing automation, persistence, telemetry, startup, tuning, and about sections."""
+    scrolled, main_box = _make_page_scaffold("settings")
 
     # Power Automation
     main_box.append(_build_section_header("Power Automation", "battery-symbolic"))
@@ -297,60 +307,60 @@ def _build_settings_page(app) -> Gtk.ScrolledWindow:
     switch_auto = Adw.SwitchRow()
     switch_auto.set_title("Auto-switch profiles on power change")
     switch_auto.set_subtitle("Automatically switch profiles when AC charger is plugged in or disconnected")
-    switch_auto.set_icon_name("media-playlist-shuffle-symbolic")
+    _add_row_icon(switch_auto, "media-playlist-shuffle-symbolic")
     switch_auto.set_active(app.ui_settings.get("auto_switch", False))
     grp_automation.add(switch_auto)
 
     ac_row = Adw.ComboRow()
     ac_row.set_title("Plugged into AC Power")
     ac_row.set_subtitle("Profile applied when connected to charger")
-    ac_row.set_icon_name("battery-full-charging-symbolic")
+    _add_row_icon(ac_row, "battery-full-charging-symbolic")
     grp_automation.add(ac_row)
 
     bat_row = Adw.ComboRow()
     bat_row.set_title("Running on Battery")
     bat_row.set_subtitle("Profile applied when running on battery")
-    bat_row.set_icon_name("battery-symbolic")
+    _add_row_icon(bat_row, "battery-symbolic")
     grp_automation.add(bat_row)
 
     main_box.append(grp_automation)
 
+    app._updating_auto_dropdowns = False
+
     def update_automation_dropdowns():
-        profiles = list(sorted(ryzen.load_profiles().keys()))
-        options = ["Stock (No Profile)", "⚡ Power Saving Preset", "🚀 Max Performance Preset"] + profiles
-        option_keys = ["", "__power_saving__", "__max_performance__"] + profiles
-        
-        saved_ac = app.ui_settings.get("ac_profile", "")
-        saved_bat = app.ui_settings.get("battery_profile", "")
-
-        ac_row._option_keys = option_keys
-        bat_row._option_keys = option_keys
-
-        model_ac = Gtk.StringList.new(options)
-        model_bat = Gtk.StringList.new(options)
-        
-        ac_row.set_model(model_ac)
-        bat_row.set_model(model_bat)
-        
+        app._updating_auto_dropdowns = True
         try:
-            ac_idx = option_keys.index(saved_ac)
-            ac_row.set_selected(ac_idx)
-        except ValueError:
-            ac_row.set_selected(0)
-            
-        try:
-            bat_idx = option_keys.index(saved_bat)
-            bat_row.set_selected(bat_idx)
-        except ValueError:
-            if not saved_bat and "__power_saving__" in option_keys:
-                bat_row.set_selected(1)
-            else:
+            profiles = list(sorted(ryzen.load_profiles().keys()))
+            options = ["Stock (No Profile)", "Power Saving Preset", "Max Performance Preset"] + profiles
+            option_keys = ["", "__power_saving__", "__max_performance__"] + profiles
+
+            saved_ac = app.ui_settings.get("ac_profile", "")
+            saved_bat = app.ui_settings.get("battery_profile", "")
+
+            ac_row._option_keys = option_keys
+            bat_row._option_keys = option_keys
+
+            ac_row.set_model(Gtk.StringList.new(options))
+            bat_row.set_model(Gtk.StringList.new(options))
+
+            try:
+                ac_row.set_selected(option_keys.index(saved_ac))
+            except ValueError:
+                ac_row.set_selected(0)
+
+            try:
+                bat_row.set_selected(option_keys.index(saved_bat))
+            except ValueError:
                 bat_row.set_selected(0)
+        finally:
+            app._updating_auto_dropdowns = False
 
     app.update_automation_dropdowns = update_automation_dropdowns
     update_automation_dropdowns()
 
     def on_auto_switch_toggled(switch_row, _spec):
+        if getattr(app, "_resetting", False):
+            return
         active = switch_row.get_active()
         app.ui_settings["auto_switch"] = active
         app._save_ui_settings()
@@ -362,6 +372,8 @@ def _build_settings_page(app) -> Gtk.ScrolledWindow:
             app._apply_auto_power_profile(current_ac)
 
     def on_ac_selected(row, _spec):
+        if getattr(app, "_updating_auto_dropdowns", False) or getattr(app, "_resetting", False):
+            return
         idx = row.get_selected()
         if hasattr(row, "_option_keys") and idx < len(row._option_keys):
             app.ui_settings["ac_profile"] = row._option_keys[idx]
@@ -370,6 +382,8 @@ def _build_settings_page(app) -> Gtk.ScrolledWindow:
                 app._apply_auto_power_profile(True)
 
     def on_bat_selected(row, _spec):
+        if getattr(app, "_updating_auto_dropdowns", False) or getattr(app, "_resetting", False):
+            return
         idx = row.get_selected()
         if hasattr(row, "_option_keys") and idx < len(row._option_keys):
             app.ui_settings["battery_profile"] = row._option_keys[idx]
@@ -383,87 +397,94 @@ def _build_settings_page(app) -> Gtk.ScrolledWindow:
 
     ac_row.set_sensitive(app.ui_settings.get("auto_switch", False))
     bat_row.set_sensitive(app.ui_settings.get("auto_switch", False))
+    app.switch_auto = switch_auto
+    app.ac_row = ac_row
+    app.bat_row = bat_row
 
     # Persistence Guard
     main_box.append(_build_section_header("Persistence Guard", "system-lock-screen-symbolic"))
 
     grp_persistence = Adw.PreferencesGroup()
-    grp_persistence.set_description("Periodically verify and re-apply settings to counter thermal or system power overrides")
+    grp_persistence.set_description("Keep re-applying saved settings via a background systemd timer, even when this window is closed")
+
+    persist_active = ryzen.is_persistence_timer_enabled() or app.ui_settings.get("persistence_enabled", False)
+    if persist_active and not app.ui_settings.get("persistence_enabled", False):
+        app.ui_settings["persistence_enabled"] = True
 
     switch_persist = Adw.SwitchRow()
     switch_persist.set_title("Enable Persistence Guard")
-    switch_persist.set_subtitle("⚠️ Re-applies active registers periodically. Lower verification intervals may cause system overhead or responsiveness impact depending on your configuration.")
-    switch_persist.set_icon_name("security-high-symbolic")
-    switch_persist.set_active(app.ui_settings.get("persistence_enabled", False))
+    switch_persist.set_subtitle("Runs a persistent systemd timer in the background so firmware resets don't wipe your limits")
+    _add_row_icon(switch_persist, "security-high-symbolic")
+    switch_persist.set_active(persist_active)
     grp_persistence.add(switch_persist)
 
     persist_interval_row = Adw.ComboRow()
     persist_interval_row.set_title("Verification Interval")
-    persist_interval_row.set_subtitle("Time elapsed between checks and re-applications")
-    persist_interval_row.set_icon_name("alarm-symbolic")
-    
+    persist_interval_row.set_subtitle("Time between background re-applications")
+    _add_row_icon(persist_interval_row, "alarm-symbolic")
+
     interval_options = [
         "5 seconds (High Overhead)",
         "10 seconds (Medium Overhead)",
         "30 seconds (Recommended)",
-        "60 seconds (Lightweight)"
+        "60 seconds (Lightweight)",
     ]
     interval_values = [5, 10, 30, 60]
-    
-    model_persist = Gtk.StringList.new(interval_options)
-    persist_interval_row.set_model(model_persist)
-    
+    persist_interval_row.set_model(Gtk.StringList.new(interval_options))
+
     saved_interval = app.ui_settings.get("persistence_interval", 30)
     try:
-        selected_idx = interval_values.index(saved_interval)
-        persist_interval_row.set_selected(selected_idx)
+        persist_interval_row.set_selected(interval_values.index(saved_interval))
     except ValueError:
         persist_interval_row.set_selected(2)
 
     grp_persistence.add(persist_interval_row)
     main_box.append(grp_persistence)
 
-    def on_persistence_toggled(switch_row, _spec):
-        active = switch_row.get_active()
-        app.ui_settings["persistence_enabled"] = active
-        app._persistence_ticks = 0
-        app._save_ui_settings()
-        persist_interval_row.set_sensitive(active)
+    switch_persist.connect("notify::active", app.on_persistence_toggled)
+    persist_interval_row.connect("notify::selected", app.on_persistence_interval_selected)
+    persist_interval_row.set_sensitive(persist_active)
+    app.switch_persist = switch_persist
+    app.persist_interval_row = persist_interval_row
 
-    def on_persistence_interval_selected(row, _spec):
-        idx = row.get_selected()
-        if idx < len(interval_values):
-            app.ui_settings["persistence_interval"] = interval_values[idx]
-            app._persistence_ticks = 0
-            app._save_ui_settings()
-
-    switch_persist.connect("notify::active", on_persistence_toggled)
-    persist_interval_row.connect("notify::selected", on_persistence_interval_selected)
-    
-    persist_interval_row.set_sensitive(app.ui_settings.get("persistence_enabled", False))
-
-    # System and Tuning
+    # System, Telemetry & Tuning
     main_box.append(_build_section_header("System and Tuning", "preferences-system-symbolic"))
 
     grp_service = Adw.PreferencesGroup()
-    grp_service.set_description("Manage boot persistence and extreme tuning bounds")
+    grp_service.set_description("Manage telemetry polling, boot persistence, and extreme tuning bounds")
+
+    poll_labels = ["1 Second", "2 Seconds", "5 Seconds", "Manual Only"]
+    poll_values = [1000, 2000, 5000, 0]
+
+    row_refresh_rate = Adw.ComboRow()
+    row_refresh_rate.set_title("Telemetry Refresh Rate")
+    row_refresh_rate.set_subtitle("How often live hardware metrics are polled")
+    _add_row_icon(row_refresh_rate, "alarm-symbolic")
+    row_refresh_rate.set_model(Gtk.StringList.new(poll_labels))
+    row_refresh_rate._interval_values = poll_values
+
+    cur_poll = app.ui_settings.get("refresh_interval", 1000)
+    row_refresh_rate.set_selected(poll_values.index(cur_poll) if cur_poll in poll_values else 0)
+    row_refresh_rate.connect("notify::selected", app.on_refresh_interval_changed)
+    app.row_refresh_rate = row_refresh_rate
+    grp_service.add(row_refresh_rate)
 
     switch_row = Adw.SwitchRow()
     switch_row.set_title("Apply settings on startup")
-    switch_row.set_subtitle("Automatically write saved limits to Ryzen hardware on system boot via systemd service")
-    switch_row.set_icon_name("system-run-symbolic")
+    switch_row.set_subtitle("Write saved limits to Ryzen hardware on boot via systemd service")
+    _add_row_icon(switch_row, "system-run-symbolic")
     switch_row.set_active(ryzen.is_service_enabled())
-    
+
     app.switch_startup = switch_row
     switch_row.connect("notify::active", app.on_startup_switch_toggled)
     grp_service.add(switch_row)
 
     switch_enthusiast = Adw.SwitchRow()
     switch_enthusiast.set_title("Enthusiast Mode (Extreme Tuning)")
-    switch_enthusiast.set_subtitle("Extend power limits up to 250W (250,000 mW) and currents up to 500A (Ensure high-wattage PSU and adequate cooling!)")
-    switch_enthusiast.set_icon_name("dialog-warning-symbolic")
+    switch_enthusiast.set_subtitle("Extend power limits up to 250W and VRM currents up to 500A (requires strong PSU and cooling)")
+    _add_row_icon(switch_enthusiast, "dialog-warning-symbolic")
     switch_enthusiast.set_active(app.enthusiast_mode)
-    
+
     app.switch_enthusiast = switch_enthusiast
     switch_enthusiast.connect("notify::active", app.on_enthusiast_toggled)
     grp_service.add(switch_enthusiast)
@@ -471,28 +492,31 @@ def _build_settings_page(app) -> Gtk.ScrolledWindow:
 
     # About Section
     main_box.append(_build_section_header("About", "help-about-symbolic"))
-    
+
     group_about = Adw.PreferencesGroup()
-    group_about.set_title("Application Details")
-    
+
     row_version = Adw.ActionRow()
     row_version.set_title("Version")
     row_version.set_subtitle(APP_VER)
+    _add_row_icon(row_version, "dialog-information-symbolic")
     group_about.add(row_version)
-    
+
     row_author = Adw.ActionRow()
     row_author.set_title("Developer")
     row_author.set_subtitle("Marley (marleylinux)")
+    _add_row_icon(row_author, "user-info-symbolic")
     group_about.add(row_author)
-    
+
     row_repo = Adw.ActionRow()
     row_repo.set_title("Repository")
-    row_repo.set_subtitle("https://github.com/marleylinux/Ryzenadj-gtk")
-    
+    row_repo.set_subtitle(REPO_URL)
+    _add_row_icon(row_repo, "network-server-symbolic")
+
     btn_link = Gtk.Button(icon_name="document-open-symbolic")
+    btn_link.add_css_class("flat")
     btn_link.set_tooltip_text("Open GitHub Repo")
     btn_link.set_valign(Gtk.Align.CENTER)
-    btn_link.connect("clicked", lambda b: Gtk.show_uri(app.win, "https://github.com/marleylinux/Ryzenadj-gtk", Gdk.CURRENT_TIME))
+    btn_link.connect("clicked", lambda _b: Gtk.UriLauncher(uri=REPO_URL).launch(app.win, None, None))
     row_repo.add_suffix(btn_link)
     group_about.add(row_repo)
     main_box.append(group_about)
@@ -505,14 +529,12 @@ def _build_settings_page(app) -> Gtk.ScrolledWindow:
     btn_reset.set_margin_top(24)
     btn_reset.set_margin_bottom(16)
     btn_reset.set_halign(Gtk.Align.CENTER)
-    
+
     btn_reset_content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-    btn_reset_icon = Gtk.Image.new_from_icon_name("edit-clear-all-symbolic")
-    btn_reset_label = Gtk.Label(label="Factory Reset")
-    btn_reset_content.append(btn_reset_icon)
-    btn_reset_content.append(btn_reset_label)
+    btn_reset_content.append(Gtk.Image.new_from_icon_name("edit-clear-all-symbolic"))
+    btn_reset_content.append(Gtk.Label(label="Factory Reset"))
     btn_reset.set_child(btn_reset_content)
-    
+
     btn_reset.connect("clicked", app.on_factory_reset_clicked)
     main_box.append(btn_reset)
 
@@ -520,27 +542,12 @@ def _build_settings_page(app) -> Gtk.ScrolledWindow:
 
 
 def _build_slider_page(app, title: str, icon: str, name: str, groups: list) -> Gtk.ScrolledWindow:
-    """Build slider configuration pages dynamically based on category lists"""
-    scrolled = Gtk.ScrolledWindow()
-    scrolled.set_vexpand(True)
-    scrolled.set_name(name)
-    scrolled.get_title = lambda: title
-    
-    clamp = Adw.Clamp()
-    clamp.set_maximum_size(1000)
-    clamp.set_margin_top(24)
-    clamp.set_margin_bottom(32)
-    clamp.set_margin_start(16)
-    clamp.set_margin_end(16)
-    scrolled.set_child(clamp)
-    
-    main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-    clamp.set_child(main_box)
+    """Build slider configuration pages dynamically based on category lists."""
+    scrolled, main_box = _make_page_scaffold(name)
 
     for grp_title, grp_desc, param_list in groups:
-        header_box = _build_section_header(grp_title, icon)
-        main_box.append(header_box)
-        
+        main_box.append(_build_section_header(grp_title, icon))
+
         grp = Adw.PreferencesGroup()
         if grp_desc:
             grp.set_description(grp_desc)
@@ -555,7 +562,7 @@ def _build_slider_page(app, title: str, icon: str, name: str, groups: list) -> G
 
             row = _build_slider_row(meta, app.current_info, app.pending_settings, app, is_supported)
             grp.add(row)
-            app._slider_rows[meta["param"]] = row
+            app._slider_rows[param] = row
 
         main_box.append(grp)
 
@@ -563,36 +570,22 @@ def _build_slider_page(app, title: str, icon: str, name: str, groups: list) -> G
 
 
 def _build_profiles_page(app) -> Gtk.ScrolledWindow:
-    """Build the profiles manager page so we can save and load settings"""
-    scrolled = Gtk.ScrolledWindow()
-    scrolled.set_vexpand(True)
-    scrolled.set_name("profiles")
-    scrolled.get_title = lambda: "Profiles"
-    
-    clamp = Adw.Clamp()
-    clamp.set_maximum_size(1000)
-    clamp.set_margin_top(24)
-    clamp.set_margin_bottom(32)
-    clamp.set_margin_start(16)
-    clamp.set_margin_end(16)
-    scrolled.set_child(clamp)
-    
-    main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-    clamp.set_child(main_box)
+    """Build the profiles manager page for saving and loading custom tuning presets."""
+    scrolled, main_box = _make_page_scaffold("profiles")
 
     main_box.append(_build_section_header("Save Current Profile", "document-save-symbolic"))
-    
+
     grp_save = Adw.PreferencesGroup()
     grp_save.set_description("Save your current tuning state as a reusable power profile")
 
     name_row = Adw.EntryRow()
     name_row.set_title("Profile Name")
-    
+
     btn_save = Gtk.Button(label="Save Profile")
     btn_save.add_css_class("suggested-action")
     btn_save.add_css_class("pill")
     btn_save.set_valign(Gtk.Align.CENTER)
-    
+
     name_row.add_suffix(btn_save)
     grp_save.add(name_row)
     main_box.append(grp_save)
@@ -611,19 +604,13 @@ def _build_profiles_page(app) -> Gtk.ScrolledWindow:
     app.profile_name_row = name_row
 
     def refresh_profiles():
-        # Clear out existing rows first (i kinda looked up how to clear GTK list_box children cleanly)
-        while True:
-            child = list_box.get_first_child()
-            if not child:
-                break
+        while child := list_box.get_first_child():
             list_box.remove(child)
 
-        # Keep UI dropdowns in sync so they show the updated profiles list
         if hasattr(app, "update_automation_dropdowns") and app.update_automation_dropdowns:
             app.update_automation_dropdowns()
 
         profiles = ryzen.load_profiles()
-        # Show a placeholder row if no profiles are configured yet
         if not profiles:
             empty_row = Adw.ActionRow()
             empty_row.set_title("No saved profiles")
@@ -634,9 +621,9 @@ def _build_profiles_page(app) -> Gtk.ScrolledWindow:
 
         for name, settings in sorted(profiles.items()):
             row = Adw.ActionRow()
+            row.set_use_markup(False)
             row.set_title(name)
-            
-            # Format and show a quick preview of the saved parameter values
+
             summary_parts = []
             for k, v in settings.items():
                 meta = next((m for m in ryzen.SETTINGS_PARAMS if m["param"] == k), None)
@@ -644,7 +631,6 @@ def _build_profiles_page(app) -> Gtk.ScrolledWindow:
                     val_str = _fmt(v, meta["display_divisor"], meta["display_unit"])
                     summary_parts.append(f"{meta['label']}: {val_str}")
 
-            # Truncate subtitle preview if there are too many parameters so it doesn't get cluttered
             max_summary = 5
             if len(summary_parts) > max_summary:
                 overflow = len(summary_parts) - max_summary
@@ -656,70 +642,72 @@ def _build_profiles_page(app) -> Gtk.ScrolledWindow:
             btn_apply = Gtk.Button(icon_name="object-select-symbolic")
             btn_apply.add_css_class("flat")
             btn_apply.set_tooltip_text(f"Apply '{name}' profile")
-            
+
             btn_delete = Gtk.Button(icon_name="user-trash-symbolic")
             btn_delete.add_css_class("flat")
             btn_delete.add_css_class("destructive-action")
             btn_delete.set_tooltip_text(f"Delete '{name}' profile")
 
-            # Helper functions to build callbacks (closures needed here so they remember their target profile name/settings)
             def make_on_apply(p_name, p_settings):
-                def on_apply(_btn):
-                    # 1. Clear out any pending or applied settings that are not in the profile
-                    keys_to_remove = [k for k in app.pending_settings if k not in p_settings]
-                    for k in keys_to_remove:
-                        del app.pending_settings[k]
-                    
-                    keys_to_remove_applied = [k for k in app.applied_settings if k not in p_settings]
-                    for k in keys_to_remove_applied:
-                        del app.applied_settings[k]
+                def _apply_profile_now():
+                    stale_keys = sorted(
+                        (set(app.pending_settings.keys()) | set(app.applied_settings.keys()))
+                        - set(p_settings.keys())
+                    )
+                    for k in stale_keys:
+                        app.pending_settings.pop(k, None)
+                        app.applied_settings.pop(k, None)
 
-                    if keys_to_remove:
-                        ryzen.remove_settings_from_startup(keys_to_remove)
+                    if stale_keys:
+                        ryzen.remove_settings_from_startup(stale_keys)
 
-                    # 2. Update/apply profile settings
                     for param, val in p_settings.items():
                         app.pending_settings[param] = val
 
-                    # 3. Update all sliders in the UI
                     for param, row_widget in app._slider_rows.items():
                         slider = getattr(row_widget, "_slider", None)
-                        if not slider:
-                            continue
-                        
                         meta = getattr(row_widget, "_param_meta", None)
-                        if not meta:
+                        if not slider or not meta:
                             continue
-                            
+
+                        adj = slider.get_adjustment()
                         row_widget._updating_programmatically = True
                         if param in p_settings:
-                            val = float(p_settings[param])
+                            val = max(adj.get_lower(), min(adj.get_upper(), float(p_settings[param])))
                             slider.set_value(val)
                         else:
-                            # Reset to hardware value or default
-                            vkey = meta["value_key"]
-                            cur_raw = app.current_info.get(vkey)
+                            cur_raw = app.current_info.get(meta["value_key"])
                             if cur_raw is not None:
                                 val = cur_raw * meta["display_divisor"]
                             else:
-                                val = float(meta.get("default", meta["min"]))
-                            slider.set_value(val)
+                                val = float(meta.get("default", adj.get_lower()))
+                            slider.set_value(max(adj.get_lower(), min(adj.get_upper(), val)))
                         row_widget._updating_programmatically = False
-                        
+
                         if hasattr(row_widget, "_update_val_label"):
                             row_widget._update_val_label(slider, param in p_settings)
 
-                    app._show_toast(f"Applying profile '{p_name}'...", is_error=False)
-                    
-                    # 4. Determine diff and execute apply
-                    diff_settings = {
-                        k: v for k, v in p_settings.items()
-                        if app.applied_settings.get(k) != v
-                    }
-                    if diff_settings:
-                        app._execute_apply(diff_settings)
+                    if hasattr(app, "_update_conflicts"):
+                        app._update_conflicts()
+
+                    full_settings = dict(p_settings)
+                    if full_settings:
+                        app._show_toast(f"Applying profile '{p_name}'...", is_error=False)
+                        app._execute_apply(full_settings)
                     else:
-                        app._show_toast(f"Profile '{p_name}' is already applied.", is_error=False)
+                        app._show_toast(f"Profile '{p_name}' has no parameters configured.", is_error=True)
+
+                def on_apply(_btn):
+                    full_preview = dict(p_settings)
+                    if full_preview and app._collect_risky_params(full_preview):
+                        app.confirm_and_apply(
+                            full_preview,
+                            heading=f"Apply Profile '{p_name}'?",
+                            on_confirm=_apply_profile_now,
+                        )
+                    else:
+                        _apply_profile_now()
+
                 return on_apply
 
             def make_on_delete(p_name):
@@ -730,6 +718,7 @@ def _build_profiles_page(app) -> Gtk.ScrolledWindow:
                         ryzen.save_profiles(all_profiles)
                         app._show_toast(f"Profile '{p_name}' deleted.", is_error=False)
                         refresh_profiles()
+
                 return on_delete
 
             btn_apply.connect("clicked", make_on_apply(name, settings))
@@ -746,18 +735,18 @@ def _build_profiles_page(app) -> Gtk.ScrolledWindow:
         if not name:
             app._show_toast("Please enter a profile name.", is_error=True)
             return
-        
+
         current_settings = dict(app.pending_settings)
         if not current_settings:
             app._show_toast("No settings are configured to save.", is_error=True)
             return
-            
+
         profiles = ryzen.load_profiles()
         profiles[name] = current_settings
         ryzen.save_profiles(profiles)
-        
+
         name_row.set_text("")
-        app._show_toast(f"Profile '{name}' saved successfully!", is_error=False)
+        app._show_toast(f"Profile '{name}' saved.", is_error=False)
         refresh_profiles()
 
     btn_save.connect("clicked", on_save_clicked)

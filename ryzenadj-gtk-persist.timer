@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodically re-apply saved ryzenadj-gtk settings (Persistence Guard)
+
+[Timer]
+OnActiveSec=30s
+OnUnitActiveSec=30s
+AccuracySec=1s
+Unit=ryzenadj-gtk-persist.service
+
+[Install]
+WantedBy=timers.target

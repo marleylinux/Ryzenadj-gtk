@@ -9,7 +9,7 @@ GTK4 frontend for ryzenadj. Just lets you change power limits, currents, temps, 
 
 Powered by [RyzenAdj](https://github.com/flygoat/ryzenadj) ❤️
 
-![Ryzenadj-gtk Demo](ryzen.gif)
+![Ryzenadj-gtk Demo](ryzenadj.gif)
 
 ## What it does
 
@@ -22,8 +22,8 @@ Powered by [RyzenAdj](https://github.com/flygoat/ryzenadj) ❤️
 - SoC clock and low-level options
 - Save custom profiles and switch between them easily
 - Auto switch profiles when you plug or unplug the charger
-- Works after sleep (applies settings again automatically when the machine wakes up)
-- Persistence Guard: keeps applying settings in the background so the system firmware doesn't reset them behind your back
+- Works after sleep (re-applies settings automatically on wake, even when the GUI is closed)
+- Persistence Guard: runs a background systemd timer to keep re-applying your saved limits even after you close the app
 - Warns you if Secure Boot or kernel lockdown is active (since that blocks ryzenadj from writing to hardware)
 - Enthusiast mode if you want to push past the normal limits (250W etc)
 
@@ -50,7 +50,7 @@ Be careful with this tool. Too much power or too aggressive undervolting can mak
 ## Requirements
 
 - Python 3.11+
-- gtk4 + libadwaita + python-gobject
+- gtk4 >= 4.16 + libadwaita >= 1.6 + python-gobject
 - ryzenadj installed
 - The sudoers rule (added by the installer)
 

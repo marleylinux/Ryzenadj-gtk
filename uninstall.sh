@@ -13,14 +13,19 @@ echo "==> Removing ryzenadj-gtk..."
 rm -rf /usr/share/ryzenadj-gtk
 rm -f  /usr/bin/ryzenadj-gtk
 rm -f  /usr/share/applications/com.marley.ryzenadj-gtk.desktop
-for size in 256 512; do
+for size in 16 24 32 48 64 128 256 512; do
     rm -f "/usr/share/icons/hicolor/${size}x${size}/apps/com.marley.ryzenadj-gtk.png"
 done
 
-# stop and remove the boot service if it was running
-echo "  -> Removing systemd service..."
-systemctl disable ryzenadj-gtk-apply.service 2>/dev/null || true
+# stop and remove the systemd services, timer, and sleep hook if present
+echo "  -> Removing systemd units and sleep hook..."
+systemctl disable --now ryzenadj-gtk-persist.timer 2>/dev/null || true
+systemctl disable --now ryzenadj-gtk-apply.service 2>/dev/null || true
 rm -f /usr/lib/systemd/system/ryzenadj-gtk-apply.service
+rm -f /usr/lib/systemd/system/ryzenadj-gtk-persist.service
+rm -f /usr/lib/systemd/system/ryzenadj-gtk-persist.timer
+rm -rf /etc/systemd/system/ryzenadj-gtk-persist.timer.d
+rm -f /usr/lib/systemd/system-sleep/ryzenadj-gtk
 systemctl daemon-reload
 
 # delete the config folder (this removes their saved settings and profiles)

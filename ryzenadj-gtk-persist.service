@@ -1,0 +1,9 @@
+[Unit]
+Description=Re-apply saved ryzenadj-gtk hardware settings
+After=multi-user.target systemd-modules-load.service
+ConditionPathExists=/etc/ryzenadj-gtk/settings.json
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/python3 /usr/share/ryzenadj-gtk/ryzen.py --apply-saved --once

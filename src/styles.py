@@ -1,32 +1,47 @@
-"""CSS styles for the app UI"""
+"""CSS styles for ryzenadj-gtk UI (GTK 4.16+ / Libadwaita 1.6+ custom properties)."""
 
 CSS = """
-/* Define theme colors and fallbacks */
-@define-color semantic_green #30d158;
-@define-color semantic_yellow #ffd60a;
-@define-color semantic_red #ff3b30;
-@define-color warning_red #e01b24;
-@define-color sidebar_bg_color mix(@window_bg_color, @window_fg_color, 0.02);
+:root {
+    --semantic-green: #30d158;
+    --semantic-yellow: #ffd60a;
+    --semantic-red: #ff3b30;
+    --warning-red: #e01b24;
+    --ryzen-sidebar-bg: color-mix(in srgb, var(--window-bg-color) 98%, var(--window-fg-color));
+    --cpu-badge-fg: #4cc9f0;
+    --cpu-badge-bg: rgba(76, 201, 240, 0.12);
+    --gpu-badge-fg: #f72585;
+    --gpu-badge-bg: rgba(247, 37, 133, 0.12);
+}
 
 /* ─── Window & Background ─────────────────────────────────── */
 window.ryzenadj-win {
-    background-color: @window_bg_color;
+    background-color: var(--window-bg-color);
 }
 
-/* ─── Header bar premium aesthetics ───────────────────────── */
-.main-header {
-    background-color: transparent;
-    box-shadow: none;
-    border-bottom: none;
-}
-
+/* ─── Header Bar ──────────────────────────────────────────── */
+.main-header,
 .sidebar-header {
     background-color: transparent;
     box-shadow: none;
     border-bottom: none;
 }
 
-/* ─── Dashboard Flat Aesthetics ────────────────────────────── */
+.net-action-btn {
+    padding: 4px 14px;
+    font-size: 12px;
+    font-weight: 700;
+    background-color: color-mix(in srgb, var(--window-fg-color) 7%, transparent);
+    border: 1px solid color-mix(in srgb, var(--window-fg-color) 10%, transparent);
+    transition: all 0.2s ease;
+}
+
+.net-action-btn:hover {
+    background-color: color-mix(in srgb, var(--accent-bg-color) 16%, transparent);
+    border-color: color-mix(in srgb, var(--accent-bg-color) 35%, transparent);
+    color: var(--accent-bg-color);
+}
+
+/* ─── Dashboard Flat Group Containers ─────────────────────── */
 .dashboard-group list,
 .dashboard-group listbox,
 .dashboard-group .boxed-list {
@@ -43,38 +58,43 @@ window.ryzenadj-win {
     padding: 0;
 }
 
-/* ─── Dashboard Hero Banner (Ultra-Modern Overhaul) ───────── */
+/* ─── Hero Banner ─────────────────────────────────────────── */
 .hero-box {
     padding: 24px;
     margin-bottom: 16px;
-    background: radial-gradient(circle at top center, alpha(@accent_bg_color, 0.18) 0%, alpha(@accent_bg_color, 0.05) 40%, transparent 100%);
+    background: radial-gradient(
+        circle at top center,
+        color-mix(in srgb, var(--accent-bg-color) 18%, transparent) 0%,
+        color-mix(in srgb, var(--accent-bg-color) 5%, transparent) 40%,
+        transparent 100%
+    );
     border-radius: 24px;
-    border: 1px solid alpha(@accent_bg_color, 0.15);
+    border: 1px solid color-mix(in srgb, var(--accent-bg-color) 15%, transparent);
 }
 
 .hero-icon {
-    color: @accent_bg_color;
-    -gtk-icon-shadow: 0 0 20px alpha(@accent_bg_color, 0.5);
+    color: var(--accent-bg-color);
+    -gtk-icon-shadow: 0 0 20px color-mix(in srgb, var(--accent-bg-color) 50%, transparent);
 }
 
 .hero-title {
     font-size: 30px;
     font-weight: 1000;
     letter-spacing: -1.2px;
-    color: @window_fg_color;
-    text-shadow: 0 2px 4px alpha(black, 0.15);
+    color: var(--window-fg-color);
+    text-shadow: 0 2px 4px rgba(0, 0, 0, 0.15);
 }
 
 .hero-subtitle {
     font-size: 13px;
     font-weight: 700;
-    color: alpha(@window_fg_color, 0.45);
+    color: color-mix(in srgb, var(--window-fg-color) 45%, transparent);
 }
 
 .hero-cpu-badge {
-    background-color: alpha(@accent_bg_color, 0.1);
-    color: @accent_bg_color;
-    border: 1px solid alpha(@accent_bg_color, 0.25);
+    background-color: color-mix(in srgb, var(--accent-bg-color) 10%, transparent);
+    color: var(--accent-bg-color);
+    border: 1px solid color-mix(in srgb, var(--accent-bg-color) 25%, transparent);
     border-radius: 8px;
     padding: 2px 10px;
     font-weight: 900;
@@ -82,25 +102,25 @@ window.ryzenadj-win {
     margin-left: 8px;
 }
 
-@keyframes status-pulse {
+@keyframes bottleneck-pulse {
     0% {
-        background-color: alpha(@semantic_green, 0.2);
-        border-color: alpha(@semantic_green, 0.4);
+        background-color: color-mix(in srgb, var(--semantic-red) 18%, transparent);
+        border-color: color-mix(in srgb, var(--semantic-red) 45%, transparent);
     }
     50% {
-        background-color: alpha(@semantic_green, 0.4);
-        border-color: alpha(@semantic_green, 0.8);
+        background-color: color-mix(in srgb, var(--semantic-red) 34%, transparent);
+        border-color: color-mix(in srgb, var(--semantic-red) 80%, transparent);
     }
     100% {
-        background-color: alpha(@semantic_green, 0.2);
-        border-color: alpha(@semantic_green, 0.4);
+        background-color: color-mix(in srgb, var(--semantic-red) 18%, transparent);
+        border-color: color-mix(in srgb, var(--semantic-red) 45%, transparent);
     }
 }
 
 .live-status-pill {
-    background-color: alpha(@semantic_green, 0.2);
-    color: @semantic_green;
-    border: 1px solid alpha(@semantic_green, 0.4);
+    background-color: color-mix(in srgb, var(--semantic-green) 20%, transparent);
+    color: var(--semantic-green);
+    border: 1px solid color-mix(in srgb, var(--semantic-green) 40%, transparent);
     border-radius: 14px;
     padding: 4px 12px;
     font-size: 11px;
@@ -109,7 +129,13 @@ window.ryzenadj-win {
     text-transform: uppercase;
 }
 
-/* ─── Category section headers (Ptyxis Pro) ──────────────── */
+.live-status-pill.off {
+    background-color: color-mix(in srgb, var(--window-fg-color) 8%, transparent);
+    color: color-mix(in srgb, var(--window-fg-color) 55%, transparent);
+    border-color: color-mix(in srgb, var(--window-fg-color) 16%, transparent);
+}
+
+/* ─── Category Section Headers ────────────────────────────── */
 .section-title-box {
     margin-top: 24px;
     margin-bottom: 12px;
@@ -119,31 +145,35 @@ window.ryzenadj-win {
 .section-title-label {
     font-size: 15px;
     font-weight: bold;
-    color: @window_fg_color;
+    color: var(--window-fg-color);
 }
 
 .category-icon {
-    color: @accent_bg_color;
+    color: var(--accent-bg-color);
     margin-right: 8px;
     -gtk-icon-size: 18px;
 }
 
-/* ─── Premium Monitor Cards (Glassy Pro Overhaul) ────────── */
+/* ─── Glassmorphic Monitor Cards ──────────────────────────── */
 .monitor-card {
-    background-color: alpha(@window_fg_color, 0.03);
-    background-image: linear-gradient(145deg, alpha(@window_fg_color, 0.02), transparent);
-    border: 1px solid alpha(@window_fg_color, 0.08);
+    background-color: color-mix(in srgb, var(--window-fg-color) 3%, transparent);
+    background-image: linear-gradient(
+        145deg,
+        color-mix(in srgb, var(--window-fg-color) 2%, transparent),
+        transparent
+    );
+    border: 1px solid color-mix(in srgb, var(--window-fg-color) 8%, transparent);
     border-radius: 20px;
     padding: 16px;
     transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-    box-shadow: 0 2px 4px alpha(black, 0.03);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.03);
 }
 
 .monitor-card:hover {
-    background-color: alpha(@window_fg_color, 0.06);
-    border-color: alpha(@accent_bg_color, 0.35);
+    background-color: color-mix(in srgb, var(--window-fg-color) 6%, transparent);
+    border-color: color-mix(in srgb, var(--accent-bg-color) 35%, transparent);
     transform: translateY(-4px);
-    box-shadow: 0 8px 16px alpha(black, 0.08);
+    box-shadow: 0 8px 16px rgba(0, 0, 0, 0.08);
 }
 
 .monitor-name-label {
@@ -151,47 +181,47 @@ window.ryzenadj-win {
     font-weight: 800;
     letter-spacing: 0.5px;
     text-transform: uppercase;
-    color: alpha(@window_fg_color, 0.45);
+    color: color-mix(in srgb, var(--window-fg-color) 45%, transparent);
 }
 
 .monitor-limit-badge {
     font-size: 9.5px;
     font-weight: bold;
-    color: @accent_bg_color;
-    background-color: alpha(@accent_bg_color, 0.1);
-    border: 1px solid alpha(@accent_bg_color, 0.2);
+    color: var(--accent-bg-color);
+    background-color: color-mix(in srgb, var(--accent-bg-color) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent-bg-color) 20%, transparent);
     border-radius: 8px;
     padding: 2px 6px;
 }
 
 .monitor-limit-badge.bottleneck {
-    background-color: alpha(@semantic_red, 0.2);
-    color: @semantic_red;
-    border-color: alpha(@semantic_red, 0.5);
-    animation: status-pulse 2s infinite cubic-bezier(0.4, 0, 0.2, 1);
+    background-color: color-mix(in srgb, var(--semantic-red) 20%, transparent);
+    color: var(--semantic-red);
+    border-color: color-mix(in srgb, var(--semantic-red) 50%, transparent);
+    animation: bottleneck-pulse 2s infinite cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .monitor-value-label {
     font-size: 24px;
     font-weight: 900;
-    color: @accent_bg_color;
+    color: var(--accent-bg-color);
     font-variant-numeric: tabular-nums;
 }
 
 .monitor-unit-label {
     font-size: 12px;
     font-weight: bold;
-    color: alpha(@window_fg_color, 0.4);
+    color: color-mix(in srgb, var(--window-fg-color) 40%, transparent);
     margin-bottom: 3px;
 }
 
 .monitor-icon {
-    color: alpha(@window_fg_color, 0.4);
+    color: color-mix(in srgb, var(--window-fg-color) 40%, transparent);
     margin-right: 6px;
     -gtk-icon-size: 16px;
 }
 
-/* ─── Usage level bars (Ultra-Soft Style) ────────────────── */
+/* ─── Usage Level Bars ────────────────────────────────────── */
 progressbar.usage-bar {
     min-height: 8px;
     margin-top: 8px;
@@ -200,7 +230,7 @@ progressbar.usage-bar {
 
 progressbar.usage-bar trough {
     border-radius: 4px;
-    background-color: alpha(@window_fg_color, 0.06);
+    background-color: color-mix(in srgb, var(--window-fg-color) 6%, transparent);
     min-height: 8px;
     border: none;
 }
@@ -213,26 +243,26 @@ progressbar.usage-bar progress {
 }
 
 progressbar.usage-bar.low progress {
-    background-color: @semantic_green;
-    box-shadow: 0 0 12px alpha(@semantic_green, 0.3);
+    background-color: var(--semantic-green);
+    box-shadow: 0 0 12px color-mix(in srgb, var(--semantic-green) 30%, transparent);
 }
 
 progressbar.usage-bar.medium progress {
-    background-color: @semantic_yellow;
-    box-shadow: 0 0 12px alpha(@semantic_yellow, 0.3);
+    background-color: var(--semantic-yellow);
+    box-shadow: 0 0 12px color-mix(in srgb, var(--semantic-yellow) 30%, transparent);
 }
 
 progressbar.usage-bar.high progress {
-    background-color: @semantic_red;
-    box-shadow: 0 0 12px alpha(@semantic_red, 0.3);
+    background-color: var(--semantic-red);
+    box-shadow: 0 0 12px color-mix(in srgb, var(--semantic-red) 30%, transparent);
 }
 
 progressbar.usage-bar.bottleneck progress {
-    background-color: @semantic_red;
-    box-shadow: 0 0 20px alpha(@semantic_red, 0.7);
+    background-color: var(--semantic-red);
+    box-shadow: 0 0 20px color-mix(in srgb, var(--semantic-red) 70%, transparent);
 }
 
-/* ─── Slider rows (Setting Pages) ─────────────────────────── */
+/* ─── Slider Rows ─────────────────────────────────────────── */
 .slider-row-item {
     border-radius: 16px;
     margin: 4px 0;
@@ -241,13 +271,21 @@ progressbar.usage-bar.bottleneck progress {
 }
 
 .slider-row-item:hover {
-    background-color: alpha(@window_fg_color, 0.03);
+    background-color: color-mix(in srgb, var(--window-fg-color) 3%, transparent);
+}
+
+.slider-row-flag {
+    padding-bottom: 2px;
+}
+
+.slider-row-desc {
+    opacity: 0.72;
 }
 
 .live-badge {
-    background-color: alpha(@semantic_green, 0.15);
-    color: @semantic_green;
-    border: 1px solid alpha(@semantic_green, 0.3);
+    background-color: color-mix(in srgb, var(--semantic-green) 15%, transparent);
+    color: var(--semantic-green);
+    border: 1px solid color-mix(in srgb, var(--semantic-green) 30%, transparent);
     border-radius: 16px;
     padding: 6px 14px;
     font-size: 12px;
@@ -256,9 +294,9 @@ progressbar.usage-bar.bottleneck progress {
 }
 
 .target-badge {
-    background-color: alpha(@accent_bg_color, 0.12);
-    color: @accent_bg_color;
-    border: 1px solid alpha(@accent_bg_color, 0.3);
+    background-color: color-mix(in srgb, var(--accent-bg-color) 12%, transparent);
+    color: var(--accent-bg-color);
+    border: 1px solid color-mix(in srgb, var(--accent-bg-color) 30%, transparent);
     border-radius: 16px;
     padding: 6px 14px;
     font-size: 12px;
@@ -267,9 +305,9 @@ progressbar.usage-bar.bottleneck progress {
 }
 
 .cpu-badge {
-    background-color: @cpu_badge_bg;
-    color: @cpu_badge_fg;
-    border: 1px solid alpha(@cpu_badge_fg, 0.4);
+    background-color: var(--cpu-badge-bg);
+    color: var(--cpu-badge-fg);
+    border: 1px solid color-mix(in srgb, var(--cpu-badge-fg) 40%, transparent);
     border-radius: 10px;
     padding: 4px 10px;
     font-size: 11px;
@@ -277,16 +315,16 @@ progressbar.usage-bar.bottleneck progress {
 }
 
 .gpu-badge {
-    background-color: @gpu_badge_bg;
-    color: @gpu_badge_fg;
-    border: 1px solid alpha(@gpu_badge_fg, 0.4);
+    background-color: var(--gpu-badge-bg);
+    color: var(--gpu-badge-fg);
+    border: 1px solid color-mix(in srgb, var(--gpu-badge-fg) 40%, transparent);
     border-radius: 10px;
     padding: 4px 10px;
     font-size: 11px;
     font-weight: 900;
 }
 
-/* ─── Preset buttons (Floating Action Feel) ───────────────── */
+/* ─── Bottom Action Buttons (Floating Pill Feel) ─────────── */
 .preset-row {
     padding: 16px 24px;
     background-color: transparent;
@@ -305,85 +343,118 @@ progressbar.usage-bar.bottleneck progress {
 
 .preset-btn:hover {
     transform: translateY(-4px);
-    box-shadow: 0 8px 24px alpha(black, 0.2);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
 }
 
 .btn-power-saving {
-    background-color: alpha(@semantic_green, 0.18);
-    color: @semantic_green;
-    border-color: alpha(@semantic_green, 0.4);
+    background-color: color-mix(in srgb, var(--semantic-green) 18%, transparent);
+    color: var(--semantic-green);
+    border-color: color-mix(in srgb, var(--semantic-green) 40%, transparent);
+}
+
+.preset-btn.btn-power-saving:hover {
+    background-color: color-mix(in srgb, var(--semantic-green) 30%, transparent);
+    border-color: var(--semantic-green);
 }
 
 .btn-max-performance {
-    background-color: alpha(@semantic_red, 0.18);
-    color: @semantic_red;
-    border-color: alpha(@semantic_red, 0.4);
+    background-color: color-mix(in srgb, var(--semantic-red) 18%, transparent);
+    color: var(--semantic-red);
+    border-color: color-mix(in srgb, var(--semantic-red) 40%, transparent);
 }
 
-/* ─── Apply button (High Impact) ──────────────────────────── */
+.preset-btn.btn-max-performance:hover {
+    background-color: color-mix(in srgb, var(--semantic-red) 30%, transparent);
+    border-color: var(--semantic-red);
+}
+
 .apply-btn {
-    background-color: @accent_bg_color;
-    color: @accent_fg_color;
+    background-color: var(--accent-bg-color);
+    color: var(--accent-fg-color);
     border-radius: 28px;
-    padding: 10px 40px;
+    padding: 10px 32px;
     font-weight: 900;
     font-size: 15px;
     min-height: 48px;
     transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-    box-shadow: 0 6px 16px alpha(@accent_bg_color, 0.35);
+    box-shadow: 0 6px 16px color-mix(in srgb, var(--accent-bg-color) 35%, transparent);
 }
 
 .apply-btn:hover {
-    background-color: shade(@accent_bg_color, 1.25);
+    background-color: color-mix(in srgb, var(--accent-bg-color) 85%, white);
     transform: translateY(-4px);
-    box-shadow: 0 12px 28px alpha(@accent_bg_color, 0.5);
+    box-shadow: 0 12px 28px color-mix(in srgb, var(--accent-bg-color) 50%, transparent);
 }
 
-/* ─── Navigation & Sidebar (Ptyxis Style) ────────────────── */
+/* ─── Navigation & Sidebar (arch-gtk Style) ──────────────── */
 .sidebar-pane {
-    background-color: @sidebar_bg_color;
-    border-right: 1px solid alpha(@window_fg_color, 0.05);
+    background-color: var(--ryzen-sidebar-bg);
+    border-right: 1px solid color-mix(in srgb, var(--window-fg-color) 5%, transparent);
 }
 
-.navigation-sidebar row {
+.sidebar-nav-list {
+    padding: 6px 8px 8px 8px;
+}
+
+.sidebar-nav-btn {
     border-radius: 10px;
-    margin: 2px 8px;
-    padding: 8px 12px;
-    transition: all 0.2s ease;
-}
-
-.navigation-sidebar row image {
-    -gtk-icon-size: 20px;
-    margin-right: 10px;
-    color: inherit;
-    opacity: 0.7;
-    transition: all 0.2s ease;
-}
-
-.navigation-sidebar row label {
-    font-size: 14px;
+    padding: 8px 10px;
+    font-size: 13.5px;
     font-weight: 700;
     transition: all 0.2s ease;
 }
 
-.navigation-sidebar row:hover {
-    background-color: alpha(@window_fg_color, 0.05);
+.sidebar-nav-btn:hover {
+    background-color: color-mix(in srgb, var(--window-fg-color) 5%, transparent);
 }
 
-.navigation-sidebar row:selected {
-    background-color: alpha(@accent_bg_color, 0.12);
-    color: @accent_bg_color;
+.sidebar-nav-btn.active {
+    background-color: color-mix(in srgb, var(--accent-bg-color) 14%, transparent);
+    color: var(--accent-bg-color);
 }
 
-.navigation-sidebar row:selected image {
-    color: @accent_bg_color;
+.sidebar-nav-btn.active .sidebar-row-icon {
+    color: var(--accent-bg-color);
+    opacity: 1.0;
+}
+
+.sidebar-row-icon {
+    -gtk-icon-size: 18px;
+    opacity: 0.78;
+}
+
+.sidebar-footer-sep {
+    background-color: color-mix(in srgb, var(--window-fg-color) 7%, transparent);
+    margin: 4px 12px;
+}
+
+.sidebar-pinned-btn {
+    border-radius: 10px;
+    margin: 4px 8px 10px 8px;
+    padding: 8px 10px;
+    font-size: 13.5px;
+    font-weight: 700;
+    transition: all 0.2s ease;
+}
+
+.sidebar-pinned-btn:hover {
+    background-color: color-mix(in srgb, var(--window-fg-color) 5%, transparent);
+}
+
+.sidebar-pinned-btn.active {
+    background-color: color-mix(in srgb, var(--accent-bg-color) 14%, transparent);
+    color: var(--accent-bg-color);
+}
+
+.sidebar-pinned-btn.active .sidebar-row-icon {
+    color: var(--accent-bg-color);
     opacity: 1.0;
 }
 
 /* ─── Diagnostics Warning Banner ─────────────────────────── */
 .diagnostic-warning-row {
-    background-color: alpha(@warning_red, 0.12);
-    border: 1px solid alpha(@warning_red, 0.35);
+    background-color: color-mix(in srgb, var(--warning-red) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--warning-red) 35%, transparent);
     border-radius: 12px;
     padding: 16px;
     margin: 8px 0;
@@ -391,18 +462,22 @@ progressbar.usage-bar.bottleneck progress {
 }
 
 .diagnostic-warning-row label.title {
-    color: @warning_red;
+    color: var(--warning-red);
     font-weight: 800;
     font-size: 16px;
 }
 
 .diagnostic-warning-row label.subtitle {
-    color: alpha(@window_fg_color, 0.8);
+    color: color-mix(in srgb, var(--window-fg-color) 80%, transparent);
     font-size: 13px;
     margin-top: 4px;
 }
 
-/* ─── Adjustment Buttons (+/- 0.5) ───────────────────────── */
+.diagnostic-warning-row image {
+    color: var(--warning-red);
+}
+
+/* ─── Adjustment Buttons (+/- 1) ─────────────────────────── */
 .adj-btn {
     min-width: 32px;
     min-height: 32px;
@@ -413,10 +488,10 @@ progressbar.usage-bar.bottleneck progress {
 
 .adj-btn:hover {
     opacity: 1.0;
-    background-color: alpha(@window_fg_color, 0.08);
+    background-color: color-mix(in srgb, var(--window-fg-color) 8%, transparent);
 }
 
-/* ─── Step jump buttons (±10, ±100) ──────────────────────── */
+/* ─── Step Jump Buttons (±10, ±100) ──────────────────────── */
 .step-btn {
     font-size: 10px;
     font-weight: 900;
@@ -425,20 +500,20 @@ progressbar.usage-bar.bottleneck progress {
     min-height: 26px;
     padding: 0 6px;
     border-radius: 13px;
-    background-color: alpha(@window_fg_color, 0.05);
-    color: alpha(@window_fg_color, 0.45);
-    border: 1px solid alpha(@window_fg_color, 0.08);
+    background-color: color-mix(in srgb, var(--window-fg-color) 5%, transparent);
+    color: color-mix(in srgb, var(--window-fg-color) 45%, transparent);
+    border: 1px solid color-mix(in srgb, var(--window-fg-color) 8%, transparent);
     transition: all 0.2s ease;
 }
 
 .step-btn:hover {
-    background-color: alpha(@accent_bg_color, 0.12);
-    color: @accent_bg_color;
-    border-color: alpha(@accent_bg_color, 0.3);
+    background-color: color-mix(in srgb, var(--accent-bg-color) 12%, transparent);
+    color: var(--accent-bg-color);
+    border-color: color-mix(in srgb, var(--accent-bg-color) 30%, transparent);
     opacity: 1.0;
 }
 
 .step-btn:active {
-    background-color: alpha(@accent_bg_color, 0.2);
+    background-color: color-mix(in srgb, var(--accent-bg-color) 20%, transparent);
 }
 """

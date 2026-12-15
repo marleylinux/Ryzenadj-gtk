@@ -4,6 +4,7 @@
 # run with: sudo ./install.sh
 
 set -e
+cd "$(dirname "$0")"
 
 if [ "$EUID" -ne 0 ]; then
   echo "Please run as root (sudo ./install.sh)"
@@ -23,18 +24,23 @@ mkdir -p "$APP_DIR"
 # copy python files and assets and set up permissions so they can run
 echo "  -> Copying Python files and assets..."
 cp src/*.py "$INSTALL_DIR/"
+cp src/ryzenadj-gtk-timer.sh "$INSTALL_DIR/"
 cp -r src/assets "$INSTALL_DIR/"
 chmod 644 "$INSTALL_DIR"/*.py
 chmod 755 "$INSTALL_DIR/app.py"
+chmod 755 "$INSTALL_DIR/ryzenadj-gtk-timer.sh"
+chown root:root "$INSTALL_DIR/ryzenadj-gtk-timer.sh"
 find "$INSTALL_DIR/assets" -type d -exec chmod 755 {} +
 find "$INSTALL_DIR/assets" -type f -exec chmod 644 {} +
 
 # copy the app icons to the system icon folder
-for size in 256 512; do
+for size in 16 24 32 48 64 128 256 512; do
     ICON_DIR="/usr/share/icons/hicolor/${size}x${size}/apps"
     mkdir -p "$ICON_DIR"
-    cp src/assets/com.marley.ryzenadj-gtk.png "$ICON_DIR/com.marley.ryzenadj-gtk.png"
-    chmod 644 "$ICON_DIR/com.marley.ryzenadj-gtk.png"
+    if [ -f "src/assets/icons/${size}x${size}/com.marley.ryzenadj-gtk.png" ]; then
+        cp "src/assets/icons/${size}x${size}/com.marley.ryzenadj-gtk.png" "$ICON_DIR/com.marley.ryzenadj-gtk.png"
+        chmod 644 "$ICON_DIR/com.marley.ryzenadj-gtk.png"
+    fi
 done
 
 # Install desktop entry
@@ -46,8 +52,8 @@ chmod 644 "$APP_DIR/com.marley.ryzenadj-gtk.desktop"
 echo "  -> Creating launcher..."
 cat > "$BIN_DIR/ryzenadj-gtk" << EOF
 #!/bin/sh
-export PYTHONPATH="$INSTALL_DIR:\$PYTHONPATH"
-exec python3 "$INSTALL_DIR/app.py" "\$@"
+export PYTHONPATH="$INSTALL_DIR\${PYTHONPATH:+:\$PYTHONPATH}"
+exec /usr/bin/python3 "$INSTALL_DIR/app.py" "\$@"
 EOF
 chmod 755 "$BIN_DIR/ryzenadj-gtk"
 
@@ -55,10 +61,17 @@ chmod 755 "$BIN_DIR/ryzenadj-gtk"
 update-desktop-database -q 2>/dev/null || true
 gtk-update-icon-cache -f -t /usr/share/icons/hicolor 2>/dev/null || true
 
-# put the systemd service file in place for applying settings on boot
-echo "  -> Installing systemd service..."
+# put the systemd service, persistence timer, and sleep hook in place
+echo "  -> Installing systemd units and sleep hook..."
 cp ryzenadj-gtk-apply.service /usr/lib/systemd/system/ryzenadj-gtk-apply.service
-chmod 644 /usr/lib/systemd/system/ryzenadj-gtk-apply.service
+cp ryzenadj-gtk-persist.service /usr/lib/systemd/system/ryzenadj-gtk-persist.service
+cp ryzenadj-gtk-persist.timer /usr/lib/systemd/system/ryzenadj-gtk-persist.timer
+chmod 644 /usr/lib/systemd/system/ryzenadj-gtk-apply.service \
+          /usr/lib/systemd/system/ryzenadj-gtk-persist.service \
+          /usr/lib/systemd/system/ryzenadj-gtk-persist.timer
+mkdir -p /usr/lib/systemd/system-sleep
+cp ryzenadj-gtk-sleep /usr/lib/systemd/system-sleep/ryzenadj-gtk
+chmod 755 /usr/lib/systemd/system-sleep/ryzenadj-gtk
 systemctl daemon-reload
 
 # add passwordless sudo entries so the app can change power settings without asking for password
@@ -76,6 +89,12 @@ $SUDO_USER ALL=(ALL) NOPASSWD: /usr/bin/systemctl disable ryzenadj-gtk-apply.ser
 $SUDO_USER ALL=(ALL) NOPASSWD: /usr/bin/systemctl enable --now ryzenadj-gtk-apply.service
 $SUDO_USER ALL=(ALL) NOPASSWD: /usr/bin/systemctl disable --now ryzenadj-gtk-apply.service
 $SUDO_USER ALL=(ALL) NOPASSWD: /usr/bin/systemctl is-enabled ryzenadj-gtk-apply.service
+$SUDO_USER ALL=(ALL) NOPASSWD: /usr/bin/systemctl enable ryzenadj-gtk-persist.timer
+$SUDO_USER ALL=(ALL) NOPASSWD: /usr/bin/systemctl disable ryzenadj-gtk-persist.timer
+$SUDO_USER ALL=(ALL) NOPASSWD: /usr/bin/systemctl enable --now ryzenadj-gtk-persist.timer
+$SUDO_USER ALL=(ALL) NOPASSWD: /usr/bin/systemctl disable --now ryzenadj-gtk-persist.timer
+$SUDO_USER ALL=(ALL) NOPASSWD: /usr/bin/systemctl is-enabled ryzenadj-gtk-persist.timer
+$SUDO_USER ALL=(ALL) NOPASSWD: /usr/share/ryzenadj-gtk/ryzenadj-gtk-timer.sh
 $SUDO_USER ALL=(ALL) NOPASSWD: /usr/bin/tee /sys/class/drm/card*/device/pp_od_clk_voltage
 $SUDO_USER ALL=(ALL) NOPASSWD: /usr/bin/tee /sys/class/drm/card*/device/power_dpm_force_performance_level
 EOF

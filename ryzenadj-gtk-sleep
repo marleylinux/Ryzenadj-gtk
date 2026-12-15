@@ -1,0 +1,10 @@
+#!/bin/sh
+# ryzenadj-gtk systemd-sleep hook
+# Restores saved Ryzen power/thermal settings on wake even when the GUI is closed
+
+if [ "$1" = "post" ] && [ -f /etc/ryzenadj-gtk/settings.json ]; then
+    if systemctl is-enabled --quiet ryzenadj-gtk-apply.service 2>/dev/null \
+       || systemctl is-enabled --quiet ryzenadj-gtk-persist.timer 2>/dev/null; then
+        /usr/bin/python3 /usr/share/ryzenadj-gtk/ryzen.py --apply-saved --once
+    fi
+fi
