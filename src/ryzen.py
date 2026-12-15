@@ -418,8 +418,11 @@ if __name__ == "__main__":
                     for attempt in range(1, max_retries + 1):
                         cpu_family, _info, supported_params, auth_ok = get_initial_data()
                         if auth_ok:
-                            ok, msg = apply_settings(saved_settings, supported_params, cpu_family, save=False)
+                            numeric_settings = {k: v for k, v in saved_settings.items() if k != "_preset"}
                             saved_preset = saved_settings.get("_preset")
+                            ok, msg = True, ""
+                            if numeric_settings:
+                                ok, msg = apply_settings(numeric_settings, supported_params, cpu_family, save=False)
                             if ok and saved_preset in ("power-saving", "max-performance"):
                                 ok, msg = apply_preset(saved_preset, save=False)
                             if ok:

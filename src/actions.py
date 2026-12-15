@@ -222,7 +222,10 @@ class ActionsMixin:
             self.persist_interval_row.set_sensitive(active)
 
         interval = self.ui_settings.get("persistence_interval", 30)
-        settings_snapshot = dict(self.applied_settings or self.pending_settings or ryzen.load_settings())
+        saved = ryzen.load_settings()
+        settings_snapshot = dict(self.applied_settings or self.pending_settings or saved)
+        if "_preset" not in settings_snapshot and "_preset" in saved:
+            settings_snapshot["_preset"] = saved["_preset"]
 
         if not ryzen.is_persistence_timer_installed():
             self._restart_persistence_timer()

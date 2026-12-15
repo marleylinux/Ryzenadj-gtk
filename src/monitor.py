@@ -257,7 +257,7 @@ class MonitorMixin:
                 if sync_from_saved:
                     saved = ryzen.load_settings()
                     if saved:
-                        self.pending_settings.update(saved)
+                        self.pending_settings.update({k: v for k, v in saved.items() if k != "_preset"})
                     self._sync_sliders_to_hardware_or_pending(info, use_pending=True)
                 else:
                     # Sync sliders directly to live hardware values (e.g. after built-in presets)

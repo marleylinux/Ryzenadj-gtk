@@ -30,13 +30,20 @@ def _atomic_write_json(path: str, data: dict) -> None:
     os.replace(tmp_path, path)
 
 
-def _validate_param_dict(raw: object) -> dict[str, int | float]:
-    """Filter a loaded JSON object down to valid {str: number} hardware parameter entries."""
+VALID_PRESETS = ("power-saving", "max-performance")
+
+
+def _validate_param_dict(raw: object, allow_preset: bool = False) -> dict:
+    """Filter a loaded JSON object down to valid hardware parameter entries."""
     if not isinstance(raw, dict):
         return {}
-    cleaned: dict[str, int | float] = {}
+    cleaned: dict = {}
     for k, v in raw.items():
-        if isinstance(k, str) and isinstance(v, (int, float)) and not isinstance(v, bool):
+        if not isinstance(k, str):
+            continue
+        if allow_preset and k == "_preset" and isinstance(v, str) and v in VALID_PRESETS:
+            cleaned[k] = v
+        elif isinstance(v, (int, float)) and not isinstance(v, bool):
             cleaned[k] = int(v) if isinstance(v, int) or float(v).is_integer() else v
     return cleaned
 
@@ -63,7 +70,7 @@ def load_settings() -> dict:
     if os.path.exists(CONFIG_FILE):
         try:
             with open(CONFIG_FILE, "r") as f:
-                return _validate_param_dict(json.load(f))
+                return _validate_param_dict(json.load(f), allow_preset=True)
         except Exception as e:
             log.error("Failed to load settings: %s", e)
     return {}
@@ -72,7 +79,7 @@ def load_settings() -> dict:
 def save_settings(settings: dict) -> None:
     """Save settings to settings.json atomically."""
     try:
-        _atomic_write_json(CONFIG_FILE, _validate_param_dict(settings))
+        _atomic_write_json(CONFIG_FILE, _validate_param_dict(settings, allow_preset=True))
     except Exception as e:
         log.error("Failed to save settings: %s", e)
 
@@ -97,7 +104,7 @@ def remove_settings_from_startup(params: list[str] | str) -> tuple[bool, str]:
         if os.path.exists(SYSTEM_CONFIG_FILE):
             try:
                 with open(SYSTEM_CONFIG_FILE, "r") as f:
-                    system_settings = _validate_param_dict(json.load(f))
+                    system_settings = _validate_param_dict(json.load(f), allow_preset=True)
 
                 system_changed = False
                 for param in params:
@@ -214,7 +221,7 @@ def set_persistence_timer_enabled(
 def sync_system_settings(settings: dict) -> bool:
     """Write validated settings to /etc/ryzenadj-gtk/settings.json."""
     try:
-        _atomic_write_json(SYSTEM_CONFIG_FILE, _validate_param_dict(settings))
+        _atomic_write_json(SYSTEM_CONFIG_FILE, _validate_param_dict(settings, allow_preset=True))
         return True
     except Exception as e:
         log.error("Failed to sync system settings: %s", e)
@@ -229,27 +236,23 @@ def set_service_enabled(enabled: bool) -> tuple[bool, str]:
 
     action = "enable" if enabled else "disable"
     try:
+        if enabled:
+            settings = load_settings()
+            if settings and not sync_system_settings(settings):
+                return False, "Failed to write system settings to /etc/ryzenadj-gtk/settings.json. Check directory permissions."
+
         cmd = ["systemctl", action, "--now", "ryzenadj-gtk-apply.service"]
         log.info("Executing service command: %s", " ".join(cmd))
         res = _run_elevated(cmd, capture_output=True, text=True, timeout=10)
         if res.returncode != 0:
             return False, res.stderr.strip() or f"Failed to {action} service"
 
-        if enabled:
-            settings = load_settings()
-            if settings and not sync_system_settings(settings):
-                _run_elevated(
-                    ["systemctl", "disable", "ryzenadj-gtk-apply.service"],
-                    capture_output=True, text=True, timeout=10,
-                )
-                return False, "Failed to write system settings to /etc/ryzenadj-gtk/settings.json. Check directory permissions."
-        else:
-            if not is_persistence_timer_enabled():
-                try:
-                    if os.path.exists(SYSTEM_CONFIG_FILE):
-                        os.remove(SYSTEM_CONFIG_FILE)
-                except Exception as e:
-                    log.warning("Could not delete system config file: %s", e)
+        if not enabled and not is_persistence_timer_enabled():
+            try:
+                if os.path.exists(SYSTEM_CONFIG_FILE):
+                    os.remove(SYSTEM_CONFIG_FILE)
+            except Exception as e:
+                log.warning("Could not delete system config file: %s", e)
 
         return True, f"Startup service {'enabled' if enabled else 'disabled'}."
     except Exception as e:

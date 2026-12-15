@@ -139,7 +139,7 @@ class RyzenadjApp(Adw.Application, MonitorMixin, ActionsMixin):
 
         saved = ryzen.load_settings()
         if saved:
-            self.pending_settings.update(saved)
+            self.pending_settings.update({k: v for k, v in saved.items() if k != "_preset"})
         # Keep applied_settings empty on launch so explicit Apply / Profile clicks always write hardware
         self.applied_settings = {}
 

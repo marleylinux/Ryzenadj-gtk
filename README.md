@@ -37,7 +37,7 @@ The app clamps to the safe -30 to +30 range. It also asks before applying anythi
 
 Some chips or RyzenAdj builds don't support maximum and minimum graphics clocks. If that's the case, the app will try writing directly to the AMDGPU driver under `/sys/class/drm` instead. 
 
-The installer sets up sudo rules for `tee` to handle this. If you change these values and want to fully reset them back to normal, you'll need to reboot your system so the GPU driver goes back to stock.
+The installer sets up a restricted root helper script (`/usr/share/ryzenadj-gtk/ryzenadj-gtk-sysfs.sh`) to handle this safely. If you change these values and want to fully reset them back to normal, you'll need to reboot your system so the GPU driver goes back to stock.
 
 ## Warnings
 
