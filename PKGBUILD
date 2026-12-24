@@ -1,14 +1,14 @@
 # Maintainer: Marley <warburtonmarley@proton.me>
 pkgname=ryzenadj-gtk
-pkgver=1.9.1
-pkgrel=3
+pkgver=1.9.2
+pkgrel=1
 
 pkgdesc="A modern, polished GTK4/Libadwaita graphical wrapper for ryzenadj (AMD power management adjustment tool)."
 arch=('any')
 url="https://github.com/marleylinux/Ryzenadj-gtk"
 license=('GPL-3.0-only')
 install=ryzenadj-gtk.install
-depends=('python>=3.11' 'python-gobject' 'gtk4>=4.16' 'libadwaita>=1.6' 'ryzenadj')
+depends=('python>=3.11' 'python-gobject' 'gtk4>=4.16' 'libadwaita>=1.6' 'ryzenadj' 'sudo')
 optdepends=('ryzen_smu-dkms-git: enhanced hardware monitoring and control')
 source=("$pkgname-$pkgver-$pkgrel.tar.gz::https://github.com/marleylinux/Ryzenadj-gtk/archive/refs/tags/v${pkgver}-${pkgrel}.tar.gz")
 sha256sums=('9eb35b19c49b90563149336bab79a028e12945e385ed6eeaf9ed3591c0d4b124')

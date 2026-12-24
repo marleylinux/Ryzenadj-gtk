@@ -19,8 +19,10 @@ from settings import (  # noqa: F401
     SUDOERS_DROP_IN,
     SYSTEM_CONFIG_DIR,
     SYSTEM_CONFIG_FILE,
+    _atomic_write_json,
     _hardware_lock,
     _run_elevated,
+    _validate_param_dict,
     factory_reset,
     is_persistence_timer_enabled,
     is_persistence_timer_installed,
@@ -107,6 +109,10 @@ def _parse_supported_params(stdout: str) -> set[str]:
     for line in stdout.splitlines():
         m = pattern.match(line.strip())
         if m:
+            try:
+                float(m.group(2).strip())
+            except ValueError:
+                continue
             param = m.group(3).strip()
             if param:
                 for p in re.split(r"\s*/\s*|\s+", param):
@@ -366,6 +372,8 @@ def apply_settings(
     if overall_ok:
         if save:
             current_saved = load_settings()
+            # Clear any previously active built-in preset when custom limits are saved
+            current_saved.pop("_preset", None)
             valid_applied = {
                 k: v for k, v in settings.items()
                 if is_parameter_supported(k, cpu_family, supported_params)
@@ -412,8 +420,8 @@ if __name__ == "__main__":
         if os.path.exists(SYSTEM_CONFIG_FILE):
             try:
                 with open(SYSTEM_CONFIG_FILE, "r") as f:
-                    saved_settings = json.load(f)
-                if isinstance(saved_settings, dict) and saved_settings:
+                    saved_settings = _validate_param_dict(json.load(f), allow_preset=True)
+                if saved_settings:
                     max_retries = 1 if once_mode else 5
                     for attempt in range(1, max_retries + 1):
                         cpu_family, _info, supported_params, auth_ok = get_initial_data()
@@ -421,10 +429,11 @@ if __name__ == "__main__":
                             numeric_settings = {k: v for k, v in saved_settings.items() if k != "_preset"}
                             saved_preset = saved_settings.get("_preset")
                             ok, msg = True, ""
-                            if numeric_settings:
-                                ok, msg = apply_settings(numeric_settings, supported_params, cpu_family, save=False)
-                            if ok and saved_preset in ("power-saving", "max-performance"):
+                            # Apply built-in preset first so explicit numeric limits take precedence
+                            if saved_preset in ("power-saving", "max-performance"):
                                 ok, msg = apply_preset(saved_preset, save=False)
+                            if ok and numeric_settings:
+                                ok, msg = apply_settings(numeric_settings, supported_params, cpu_family, save=False)
                             if ok:
                                 print(f"Applied ryzenadj and AMDGPU sysfs settings (attempt {attempt}).")
                                 sys.exit(0)

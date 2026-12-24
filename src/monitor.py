@@ -177,15 +177,28 @@ class MonitorMixin:
 
         if profile_name == "__power_saving__":
             self._show_toast(f"Switched to {source_label}. Applying Power Saving preset...", is_error=False)
-            self.on_power_saving_clicked(None)
+            self._apply_preset_async("power-saving", save=False, sync_persist=True)
         elif profile_name == "__max_performance__":
             self._show_toast(f"Switched to {source_label}. Applying Max Performance preset...", is_error=False)
-            self.on_max_performance_clicked(None)
+            self._apply_preset_async("max-performance", save=False, sync_persist=True)
         elif profile_name in profiles:
             if getattr(self, "_is_applying", False):
                 return
             self._is_applying = True
-            target_settings = dict(profiles[profile_name])
+            raw_profile = dict(profiles[profile_name])
+            target_settings: dict = {}
+
+            # Clamp profile values to current slider bounds so UI and hardware always match
+            for param, val in raw_profile.items():
+                row_widget = self._slider_rows.get(param)
+                slider = getattr(row_widget, "_slider", None) if row_widget else None
+                if slider is not None:
+                    adj = slider.get_adjustment()
+                    clamped = max(adj.get_lower(), min(adj.get_upper(), float(val)))
+                    target_settings[param] = int(round(clamped)) if float(clamped).is_integer() else clamped
+                else:
+                    target_settings[param] = val
+
             self._show_toast(f"Switched to {source_label}. Applying '{profile_name}' profile...", is_error=False)
             self._set_actions_sensitive(False)
 
@@ -222,6 +235,8 @@ class MonitorMixin:
 
             def run_write():
                 ok, msg = ryzen.apply_settings(target_settings, supported, cpu_fam, save=False)
+                if ok and ryzen.is_persistence_timer_enabled():
+                    ryzen.sync_system_settings(target_settings)
                 GLib.idle_add(self._on_apply_done, ok, msg, target_settings)
 
             threading.Thread(target=run_write, daemon=True).start()
@@ -229,7 +244,7 @@ class MonitorMixin:
             log.warning("Configured automation profile '%s' not found in profiles.", profile_name)
 
     def on_refresh_clicked(self, _btn) -> None:
-        if self._refreshing:
+        if self._auth_granted is not True or self._refreshing:
             return
         if self.btn_refresh:
             self.btn_refresh.set_sensitive(False)

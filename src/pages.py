@@ -2,6 +2,7 @@
 import logging
 import os
 import pwd
+import re
 import subprocess
 import threading
 
@@ -103,15 +104,14 @@ def build_auth_required_page(app) -> Adw.ToolbarView:
     btn_fix.set_halign(Gtk.Align.CENTER)
 
     def on_fix(_b):
-        current_user = os.environ.get("USER") or os.environ.get("LOGNAME") or ""
-        if not current_user:
-            try:
-                current_user = pwd.getpwuid(os.getuid()).pw_name
-            except Exception:
-                current_user = ""
-        if not current_user:
+        current_user = ""
+        try:
+            current_user = pwd.getpwuid(os.getuid()).pw_name
+        except Exception:
+            current_user = os.environ.get("USER") or os.environ.get("LOGNAME") or ""
+        if not current_user or not re.match(r"^[A-Za-z0-9_.-]+$", current_user):
             if app and hasattr(app, "_show_toast"):
-                app._show_toast("Could not determine current username.", is_error=True)
+                app._show_toast("Could not determine a valid current username.", is_error=True)
             return
 
         script = f"""set -e
@@ -342,15 +342,25 @@ def _build_settings_page(app) -> Gtk.ScrolledWindow:
             ac_row.set_model(Gtk.StringList.new(options))
             bat_row.set_model(Gtk.StringList.new(options))
 
+            ui_changed = False
             try:
                 ac_row.set_selected(option_keys.index(saved_ac))
             except ValueError:
                 ac_row.set_selected(0)
+                if saved_ac:
+                    app.ui_settings["ac_profile"] = ""
+                    ui_changed = True
 
             try:
                 bat_row.set_selected(option_keys.index(saved_bat))
             except ValueError:
                 bat_row.set_selected(0)
+                if saved_bat:
+                    app.ui_settings["battery_profile"] = ""
+                    ui_changed = True
+
+            if ui_changed:
+                app._save_ui_settings()
         finally:
             app._updating_auto_dropdowns = False
 
@@ -648,10 +658,27 @@ def _build_profiles_page(app) -> Gtk.ScrolledWindow:
             btn_delete.set_tooltip_text(f"Delete '{name}' profile")
 
             def make_on_apply(p_name, p_settings):
+                def _clamped_profile_settings() -> dict:
+                    clamped_map: dict = {}
+                    for param, val in p_settings.items():
+                        row_widget = app._slider_rows.get(param)
+                        slider = getattr(row_widget, "_slider", None) if row_widget else None
+                        if slider is not None:
+                            adj = slider.get_adjustment()
+                            cval = max(adj.get_lower(), min(adj.get_upper(), float(val)))
+                            clamped_map[param] = int(round(cval)) if float(cval).is_integer() else cval
+                        else:
+                            clamped_map[param] = val
+                    return clamped_map
+
                 def _apply_profile_now():
+                    if getattr(app, "_is_applying", False):
+                        return
+
+                    clamped_settings = _clamped_profile_settings()
                     stale_keys = sorted(
                         (set(app.pending_settings.keys()) | set(app.applied_settings.keys()))
-                        - set(p_settings.keys())
+                        - set(clamped_settings.keys())
                     )
                     for k in stale_keys:
                         app.pending_settings.pop(k, None)
@@ -660,7 +687,7 @@ def _build_profiles_page(app) -> Gtk.ScrolledWindow:
                     if stale_keys:
                         ryzen.remove_settings_from_startup(stale_keys)
 
-                    for param, val in p_settings.items():
+                    for param, val in clamped_settings.items():
                         app.pending_settings[param] = val
 
                     for param, row_widget in app._slider_rows.items():
@@ -671,8 +698,8 @@ def _build_profiles_page(app) -> Gtk.ScrolledWindow:
 
                         adj = slider.get_adjustment()
                         row_widget._updating_programmatically = True
-                        if param in p_settings:
-                            val = max(adj.get_lower(), min(adj.get_upper(), float(p_settings[param])))
+                        if param in clamped_settings:
+                            val = max(adj.get_lower(), min(adj.get_upper(), float(clamped_settings[param])))
                             slider.set_value(val)
                         else:
                             cur_raw = app.current_info.get(meta["value_key"])
@@ -684,20 +711,21 @@ def _build_profiles_page(app) -> Gtk.ScrolledWindow:
                         row_widget._updating_programmatically = False
 
                         if hasattr(row_widget, "_update_val_label"):
-                            row_widget._update_val_label(slider, param in p_settings)
+                            row_widget._update_val_label(slider, param in clamped_settings)
 
                     if hasattr(app, "_update_conflicts"):
                         app._update_conflicts()
 
-                    full_settings = dict(p_settings)
-                    if full_settings:
+                    if clamped_settings:
                         app._show_toast(f"Applying profile '{p_name}'...", is_error=False)
-                        app._execute_apply(full_settings)
+                        app._execute_apply(clamped_settings)
                     else:
                         app._show_toast(f"Profile '{p_name}' has no parameters configured.", is_error=True)
 
                 def on_apply(_btn):
-                    full_preview = dict(p_settings)
+                    if getattr(app, "_is_applying", False):
+                        return
+                    full_preview = _clamped_profile_settings()
                     if full_preview and app._collect_risky_params(full_preview):
                         app.confirm_and_apply(
                             full_preview,

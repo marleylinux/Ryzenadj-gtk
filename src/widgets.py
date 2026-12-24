@@ -242,10 +242,12 @@ def _build_slider_row(meta: dict, current_info: dict, pending: dict, app=None, i
     slider.set_round_digits(0)
     slider.set_tooltip_text(f"Range: {int(lo)} - {int(hi)} {meta['unit']}".strip())
 
-    scroll_controller = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.BOTH_AXES)
-    scroll_controller.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-    scroll_controller.connect("scroll", lambda *_args: True)
-    slider.add_controller(scroll_controller)
+    # Disable Gtk.Scale's built-in scroll handler so wheel events bubble to Gtk.ScrolledWindow
+    controllers = slider.observe_controllers()
+    for i in range(controllers.get_n_items()):
+        ctrl = controllers.get_item(i)
+        if isinstance(ctrl, Gtk.EventControllerScroll):
+            ctrl.set_propagation_phase(Gtk.PropagationPhase.NONE)
 
     btn_remove = Gtk.Button(icon_name="edit-clear-symbolic")
     btn_remove.add_css_class("flat")
@@ -269,12 +271,14 @@ def _build_slider_row(meta: dict, current_info: dict, pending: dict, app=None, i
         else:
             params_to_remove = [p]
 
-        was_configured = False
+        was_in_pending = False
+        was_in_applied = False
         if app:
-            was_configured = any(
-                x in getattr(app, "pending_settings", {}) or x in getattr(app, "applied_settings", {})
-                for x in params_to_remove
-            )
+            was_in_pending = any(x in getattr(app, "pending_settings", {}) for x in params_to_remove)
+            was_in_applied = any(x in getattr(app, "applied_settings", {}) for x in params_to_remove)
+        saved_before = ryzen.load_settings()
+        was_in_saved = any(x in saved_before for x in params_to_remove)
+        was_applied_or_saved = was_in_applied or was_in_saved
 
         success, msg = ryzen.remove_settings_from_startup(params_to_remove)
 
@@ -283,7 +287,7 @@ def _build_slider_row(meta: dict, current_info: dict, pending: dict, app=None, i
                 for x in params_to_remove:
                     app.pending_settings.pop(x, None)
                     app.applied_settings.pop(x, None)
-                if is_gfx and was_configured:
+                if is_gfx and was_applied_or_saved:
                     app.gfx_reboot_required = True
 
             for x in params_to_remove:
@@ -314,7 +318,7 @@ def _build_slider_row(meta: dict, current_info: dict, pending: dict, app=None, i
                 app._update_conflicts()
 
             if app and app.win:
-                if was_configured:
+                if was_applied_or_saved:
                     if is_gfx:
                         heading = "Graphics Clock Overrides Cleared"
                         body = "All graphics clock options have been cleared from startup settings.\n\nA reboot is recommended to return the graphics driver to stock behavior."
@@ -341,6 +345,9 @@ def _build_slider_row(meta: dict, current_info: dict, pending: dict, app=None, i
 
                     reboot_dialog.connect("response", on_reboot_response)
                     reboot_dialog.present(app.win)
+                elif was_in_pending:
+                    if hasattr(app, "_show_toast"):
+                        app._show_toast(f"Cleared unapplied change for {param}.", is_error=False)
                 else:
                     if hasattr(app, "_show_toast"):
                         app._show_toast(f"{param} was not configured in startup settings.", is_error=False)

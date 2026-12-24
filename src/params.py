@@ -502,12 +502,15 @@ def _get_cpuinfo() -> tuple[str, int | None]:
     return _cpuinfo_cache
 
 
+_STRIX_MODEL_RE = re.compile(r"\b(?:365|370|375)\b")
+
+
 def _is_strix_phoenix_hawk(cpu_family: str) -> bool:
     fam_lower = cpu_family.lower()
     if any(k in fam_lower for k in ("strix", "phoenix", "hawk")):
         return True
     model_name, _ = _get_cpuinfo()
-    return any(code in model_name for code in ("370", "365", "375"))
+    return bool(_STRIX_MODEL_RE.search(model_name))
 
 
 def _is_mobile_or_apu(cpu_family: str) -> bool:
@@ -528,7 +531,7 @@ def _is_mobile_or_apu(cpu_family: str) -> bool:
             " ai " in model_name
             or " z1 " in model_name
             or " z1 extreme" in model_name
-            or any(suffix in model_name for suffix in ("370", "365", "375"))
+            or _STRIX_MODEL_RE.search(model_name)
         ):
             return True
         if re.search(r"\b\d{3,4}(u|h|hs|hx|g|ge)\b", model_name):

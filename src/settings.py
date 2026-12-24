@@ -4,6 +4,7 @@ import logging
 import os
 import shutil
 import subprocess
+import tempfile
 import threading
 
 log = logging.getLogger(__name__)
@@ -20,14 +21,25 @@ _hardware_lock = threading.Lock()
 
 
 def _atomic_write_json(path: str, data: dict) -> None:
-    """Write JSON atomically so crashes never leave a half-written config file."""
-    parent = os.path.dirname(path)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
-    tmp_path = f"{path}.tmp"
-    with open(tmp_path, "w") as f:
-        json.dump(data, f, indent=2)
-    os.replace(tmp_path, path)
+    """Write JSON atomically using a unique temp file so concurrent writes never collide."""
+    parent = os.path.dirname(path) or "."
+    os.makedirs(parent, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(
+        prefix=f".{os.path.basename(path)}.",
+        suffix=".tmp",
+        dir=parent,
+    )
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f, indent=2)
+        os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
 
 
 VALID_PRESETS = ("power-saving", "max-performance")
@@ -241,7 +253,8 @@ def set_service_enabled(enabled: bool) -> tuple[bool, str]:
             if settings and not sync_system_settings(settings):
                 return False, "Failed to write system settings to /etc/ryzenadj-gtk/settings.json. Check directory permissions."
 
-        cmd = ["systemctl", action, "--now", "ryzenadj-gtk-apply.service"]
+        # Enable/disable only (without --now) so boot-time oneshot retries cannot block/timeout the UI
+        cmd = ["systemctl", action, "ryzenadj-gtk-apply.service"]
         log.info("Executing service command: %s", " ".join(cmd))
         res = _run_elevated(cmd, capture_output=True, text=True, timeout=10)
         if res.returncode != 0:
@@ -270,13 +283,27 @@ def factory_reset() -> tuple[bool, str]:
             if os.path.exists(path):
                 os.remove(path)
 
-        set_persistence_timer_enabled(False)
-        set_service_enabled(False)
+        errors: list[str] = []
+        if is_persistence_timer_installed():
+            ok_persist, msg_persist = set_persistence_timer_enabled(False)
+            if not ok_persist and msg_persist != "not_installed":
+                errors.append(f"Persistence timer: {msg_persist}")
+
+        if os.path.exists("/usr/lib/systemd/system/ryzenadj-gtk-apply.service") or \
+           os.path.exists("/etc/systemd/system/ryzenadj-gtk-apply.service"):
+            ok_svc, msg_svc = set_service_enabled(False)
+            if not ok_svc:
+                errors.append(f"Startup service: {msg_svc}")
+
         if os.path.exists(SYSTEM_CONFIG_FILE):
             try:
                 os.remove(SYSTEM_CONFIG_FILE)
             except Exception as e:
                 log.warning("Could not remove system config file during reset: %s", e)
+                errors.append(f"System config: {e}")
+
+        if errors:
+            return False, "Settings cleared, but failed to disable services:\n" + "\n".join(errors)
         return True, "All settings cleared and background services disabled."
     except Exception as e:
         log.error("Factory reset failed: %s", e)

@@ -97,11 +97,7 @@ class RyzenadjApp(Adw.Application, MonitorMixin, ActionsMixin):
 
     def _save_ui_settings(self) -> None:
         try:
-            os.makedirs(os.path.dirname(self.ui_config_path), exist_ok=True)
-            tmp_path = f"{self.ui_config_path}.tmp"
-            with open(tmp_path, "w") as f:
-                json.dump(self.ui_settings, f, indent=2)
-            os.replace(tmp_path, self.ui_config_path)
+            ryzen._atomic_write_json(self.ui_config_path, self.ui_settings)
         except Exception as e:
             log.error("Failed to save UI settings: %s", e)
 
@@ -366,6 +362,8 @@ class RyzenadjApp(Adw.Application, MonitorMixin, ActionsMixin):
             self._applying_initial_theme = False
 
     def _on_focus_search(self, _action, _param) -> None:
+        if self._auth_granted is not True:
+            return
         if hasattr(self, "btn_sidebar") and self.btn_sidebar and not self.btn_sidebar.get_active():
             self.btn_sidebar.set_active(True)
         if hasattr(self, "sidebar_search") and self.sidebar_search:

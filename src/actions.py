@@ -80,6 +80,8 @@ class ActionsMixin:
 
     def on_apply_clicked(self, _btn) -> None:
         """Apply button handler with confirmation dialog for risky changes."""
+        if self._auth_granted is not True:
+            return
         diff_settings = {
             k: v for k, v in self.pending_settings.items()
             if self.applied_settings.get(k) != v
@@ -114,6 +116,10 @@ class ActionsMixin:
         self._show_toast(msg, is_error=not ok)
         if ok:
             self.applied_settings.update(applied_diff)
+            if self.ui_settings.get("active_preset"):
+                self.ui_settings["active_preset"] = ""
+                self._save_ui_settings()
+                self._update_preset_glow()
             GLib.timeout_add(500, lambda: self._do_refresh_async(force_sync_sliders=False) or False)
         else:
             GLib.timeout_add(
@@ -139,29 +145,25 @@ class ActionsMixin:
             else:
                 btn.remove_css_class("active-profile")
 
-    def on_power_saving_clicked(self, _btn) -> None:
-        if getattr(self, "_is_applying", False):
+    def _apply_preset_async(self, preset_name: str, save: bool = True, sync_persist: bool = False) -> None:
+        if self._auth_granted is not True or getattr(self, "_is_applying", False):
             return
         self._is_applying = True
         self._set_actions_sensitive(False)
 
         def go():
-            ok, msg = ryzen.apply_preset("power-saving")
-            GLib.idle_add(self._on_preset_done, ok, msg, "power-saving")
+            ok, msg = ryzen.apply_preset(preset_name, save=save)
+            if ok and sync_persist and not save and ryzen.is_persistence_timer_enabled():
+                ryzen.sync_system_settings({"_preset": preset_name})
+            GLib.idle_add(self._on_preset_done, ok, msg, preset_name)
 
         threading.Thread(target=go, daemon=True).start()
+
+    def on_power_saving_clicked(self, _btn) -> None:
+        self._apply_preset_async("power-saving", save=True)
 
     def on_max_performance_clicked(self, _btn) -> None:
-        if getattr(self, "_is_applying", False):
-            return
-        self._is_applying = True
-        self._set_actions_sensitive(False)
-
-        def go():
-            ok, msg = ryzen.apply_preset("max-performance")
-            GLib.idle_add(self._on_preset_done, ok, msg, "max-performance")
-
-        threading.Thread(target=go, daemon=True).start()
+        self._apply_preset_async("max-performance", save=True)
 
     def _on_preset_done(self, ok: bool, msg: str, preset_name: str = "") -> bool:
         self._is_applying = False
@@ -204,8 +206,9 @@ class ActionsMixin:
     def _on_startup_toggle_done(self, ok: bool, msg: str, active: bool, switch_row) -> bool:
         self._show_toast(msg, is_error=not ok)
         if not ok:
+            actual_state = ryzen.is_service_enabled()
             self._setting_service_switch = True
-            switch_row.set_active(not active)
+            switch_row.set_active(actual_state)
             self._setting_service_switch = False
         switch_row.set_sensitive(True)
         return False
@@ -216,18 +219,19 @@ class ActionsMixin:
         if getattr(self, "_setting_persist_switch", False) or getattr(self, "_resetting", False):
             return
         active = switch_row.get_active()
-        self.ui_settings["persistence_enabled"] = active
-        self._save_ui_settings()
-        if getattr(self, "persist_interval_row", None):
-            self.persist_interval_row.set_sensitive(active)
-
         interval = self.ui_settings.get("persistence_interval", 30)
+
+        # Only persist confirmed settings (never unconfirmed pending_settings)
         saved = ryzen.load_settings()
-        settings_snapshot = dict(self.applied_settings or self.pending_settings or saved)
+        settings_snapshot = dict(self.applied_settings or saved)
         if "_preset" not in settings_snapshot and "_preset" in saved:
             settings_snapshot["_preset"] = saved["_preset"]
 
         if not ryzen.is_persistence_timer_installed():
+            self.ui_settings["persistence_enabled"] = active
+            self._save_ui_settings()
+            if getattr(self, "persist_interval_row", None):
+                self.persist_interval_row.set_sensitive(active)
             self._restart_persistence_timer()
             if active:
                 self._show_toast("Persistence Guard enabled (in-app mode; install system units for background persistence).", is_error=False)
@@ -243,11 +247,31 @@ class ActionsMixin:
 
     def _on_persistence_toggle_done(self, ok: bool, msg: str, active: bool, switch_row) -> bool:
         switch_row.set_sensitive(True)
-        if not ok and msg != "not_installed":
-            # Fall back to in-app persistence timer if systemd timer failed (e.g. old sudoers)
-            self._show_toast(f"{msg} (falling back to in-app Persistence Guard)", is_error=True)
-        elif ok:
+        if ok:
+            self.ui_settings["persistence_enabled"] = active
+            self._save_ui_settings()
+            if getattr(self, "persist_interval_row", None):
+                self.persist_interval_row.set_sensitive(active)
             self._show_toast(msg, is_error=False)
+        elif active:
+            # Enable failed: fall back to in-app persistence timer (e.g. old sudoers)
+            self.ui_settings["persistence_enabled"] = True
+            self._save_ui_settings()
+            if getattr(self, "persist_interval_row", None):
+                self.persist_interval_row.set_sensitive(True)
+            if msg != "not_installed":
+                self._show_toast(f"{msg} (falling back to in-app Persistence Guard)", is_error=True)
+        else:
+            # Disable failed: sync UI back to actual systemd timer state
+            actual_enabled = ryzen.is_persistence_timer_enabled()
+            self.ui_settings["persistence_enabled"] = actual_enabled
+            self._save_ui_settings()
+            self._setting_persist_switch = True
+            switch_row.set_active(actual_enabled)
+            self._setting_persist_switch = False
+            if getattr(self, "persist_interval_row", None):
+                self.persist_interval_row.set_sensitive(actual_enabled)
+            self._show_toast(f"Failed to disable Persistence Guard: {msg}", is_error=True)
         self._restart_persistence_timer()
         return False
 
