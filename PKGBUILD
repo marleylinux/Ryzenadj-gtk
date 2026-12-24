@@ -11,7 +11,7 @@ install=ryzenadj-gtk.install
 depends=('python>=3.11' 'python-gobject' 'gtk4>=4.16' 'libadwaita>=1.6' 'ryzenadj' 'sudo')
 optdepends=('ryzen_smu-dkms-git: enhanced hardware monitoring and control')
 source=("$pkgname-$pkgver-$pkgrel.tar.gz::https://github.com/marleylinux/Ryzenadj-gtk/archive/refs/tags/v${pkgver}-${pkgrel}.tar.gz")
-sha256sums=('9eb35b19c49b90563149336bab79a028e12945e385ed6eeaf9ed3591c0d4b124')
+sha256sums=('6bd36447c9997701dae5b240af19656907c51e0556b4410e55dc026934c032e6')
 
 
 package() {
