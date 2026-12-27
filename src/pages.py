@@ -121,24 +121,26 @@ cat > "$TMP" << 'INNEREOF'
 {current_user} ALL=(ALL) NOPASSWD: /usr/local/bin/ryzenadj
 {current_user} ALL=(ALL) NOPASSWD: /usr/bin/systemctl enable ryzenadj-gtk-apply.service
 {current_user} ALL=(ALL) NOPASSWD: /usr/bin/systemctl disable ryzenadj-gtk-apply.service
-{current_user} ALL=(ALL) NOPASSWD: /usr/bin/systemctl enable --now ryzenadj-gtk-apply.service
-{current_user} ALL=(ALL) NOPASSWD: /usr/bin/systemctl disable --now ryzenadj-gtk-apply.service
-{current_user} ALL=(ALL) NOPASSWD: /usr/bin/systemctl is-enabled ryzenadj-gtk-apply.service
-{current_user} ALL=(ALL) NOPASSWD: /usr/bin/systemctl enable ryzenadj-gtk-persist.timer
-{current_user} ALL=(ALL) NOPASSWD: /usr/bin/systemctl disable ryzenadj-gtk-persist.timer
 {current_user} ALL=(ALL) NOPASSWD: /usr/bin/systemctl enable --now ryzenadj-gtk-persist.timer
 {current_user} ALL=(ALL) NOPASSWD: /usr/bin/systemctl disable --now ryzenadj-gtk-persist.timer
-{current_user} ALL=(ALL) NOPASSWD: /usr/bin/systemctl is-enabled ryzenadj-gtk-persist.timer
 {current_user} ALL=(ALL) NOPASSWD: /usr/share/ryzenadj-gtk/ryzenadj-gtk-timer.sh
 {current_user} ALL=(ALL) NOPASSWD: /usr/share/ryzenadj-gtk/ryzenadj-gtk-sysfs.sh
 INNEREOF
 if visudo -cf "$TMP" > /dev/null 2>&1; then
-    mv "$TMP" /etc/sudoers.d/ryzenadj-gtk
-    chmod 440 /etc/sudoers.d/ryzenadj-gtk
-    chown root:root /etc/sudoers.d/ryzenadj-gtk
+    mv "$TMP" /etc/sudoers.d/ryzenadj-gtk-user
+    chmod 440 /etc/sudoers.d/ryzenadj-gtk-user
+    chown root:root /etc/sudoers.d/ryzenadj-gtk-user
 else
     rm -f "$TMP"
     exit 1
+fi
+mkdir -p /etc/ryzenadj-gtk
+if getent group wheel >/dev/null 2>&1; then
+    chown "{current_user}:wheel" /etc/ryzenadj-gtk
+    chmod 775 /etc/ryzenadj-gtk
+else
+    chown "{current_user}:" /etc/ryzenadj-gtk
+    chmod 755 /etc/ryzenadj-gtk
 fi
 """
         btn_fix.set_sensitive(False)

@@ -154,7 +154,7 @@ class ActionsMixin:
         def go():
             ok, msg = ryzen.apply_preset(preset_name, save=save)
             if ok and sync_persist and not save and ryzen.is_persistence_timer_enabled():
-                ryzen.sync_system_settings({"_preset": preset_name})
+                ryzen.sync_system_settings(ryzen.build_preset_persist_settings(preset_name))
             GLib.idle_add(self._on_preset_done, ok, msg, preset_name)
 
         threading.Thread(target=go, daemon=True).start()

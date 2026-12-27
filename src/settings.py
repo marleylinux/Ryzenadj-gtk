@@ -43,6 +43,7 @@ def _atomic_write_json(path: str, data: dict) -> None:
 
 
 VALID_PRESETS = ("power-saving", "max-performance")
+POWER_LIMIT_PARAMS = frozenset({"stapm-limit", "fast-limit", "slow-limit", "apu-slow-limit"})
 
 
 def _validate_param_dict(raw: object, allow_preset: bool = False) -> dict:
@@ -57,6 +58,17 @@ def _validate_param_dict(raw: object, allow_preset: bool = False) -> dict:
             cleaned[k] = v
         elif isinstance(v, (int, float)) and not isinstance(v, bool):
             cleaned[k] = int(v) if isinstance(v, int) or float(v).is_integer() else v
+    return cleaned
+
+
+def build_preset_persist_settings(preset_name: str, saved_settings: dict | None = None) -> dict:
+    """Build system persistence config for a preset while keeping non power limits intact."""
+    base = load_settings() if saved_settings is None else saved_settings
+    cleaned = _validate_param_dict(base, allow_preset=False)
+    for key in POWER_LIMIT_PARAMS:
+        cleaned.pop(key, None)
+    if preset_name in VALID_PRESETS:
+        cleaned["_preset"] = preset_name
     return cleaned
 
 

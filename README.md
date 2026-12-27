@@ -13,7 +13,7 @@ Powered by [RyzenAdj](https://github.com/flygoat/ryzenadj) ❤️
 
 ## What it does
 
-- Dashboard showing current power, current, temps, and clock speeds
+- Dashboard showing current power, current, and temps
 - Curve optimizer with all-core, iGPU, and per-core sliders (-30 to +30)
 - Power limits (STAPM, fast PPT, slow PPT, APU PPT)
 - Current limits (TDC and EDC for CPU and SoC)

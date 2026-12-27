@@ -2,7 +2,7 @@
 
 APP_ID = "com.marley.ryzenadj-gtk"
 APP_NAME = "Ryzenadj-gtk"
-APP_VER = "1.9.2"
+APP_VER = "1.9.3"
 REPO_URL = "https://github.com/marleylinux/Ryzenadj-gtk"
 ISSUE_URL = f"{REPO_URL}/issues"
 

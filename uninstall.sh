@@ -34,7 +34,7 @@ echo "     WARNING: This will delete any saved boot-apply settings."
 rm -rf /etc/ryzenadj-gtk
 
 # remove passwordless sudo access
-rm -f /etc/sudoers.d/ryzenadj-gtk
+rm -f /etc/sudoers.d/ryzenadj-gtk /etc/sudoers.d/ryzenadj-gtk-user
 echo "     Sudoers rules removed (if present)."
 
 update-desktop-database -q 2>/dev/null || true

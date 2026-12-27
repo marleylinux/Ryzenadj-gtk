@@ -310,6 +310,16 @@ class RyzenadjApp(Adw.Application, MonitorMixin, ActionsMixin):
         self._start_refresh_timer()
         self._start_power_timer()
         self._restart_persistence_timer()
+        if (
+            self._persistence_timer_id is not None
+            and not self.applied_settings
+            and self.pending_settings
+            and not getattr(self, "_is_applying", False)
+        ):
+            self._show_toast(
+                "Persistence Guard is in app fallback mode. Click Apply Settings to start reapplying limits.",
+                is_error=False,
+            )
         return False
 
     def _show_auth_required(self) -> None:

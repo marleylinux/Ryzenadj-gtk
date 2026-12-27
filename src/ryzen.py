@@ -15,6 +15,7 @@ from params import (  # noqa: F401
 )
 from settings import (  # noqa: F401
     CONFIG_FILE,
+    POWER_LIMIT_PARAMS,
     PROFILES_FILE,
     SUDOERS_DROP_IN,
     SYSTEM_CONFIG_DIR,
@@ -23,6 +24,7 @@ from settings import (  # noqa: F401
     _hardware_lock,
     _run_elevated,
     _validate_param_dict,
+    build_preset_persist_settings,
     factory_reset,
     is_persistence_timer_enabled,
     is_persistence_timer_installed,
