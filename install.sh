@@ -11,6 +11,24 @@ if [ "$EUID" -ne 0 ]; then
   exit 1
 fi
 
+if ! command -v python3 &> /dev/null; then
+  echo "Error: python3 is not installed. Please install Python 3.11 or newer." >&2
+  exit 1
+fi
+
+if ! python3 -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)" &> /dev/null; then
+  echo "Error: Python 3.11+ is required." >&2
+  exit 1
+fi
+
+if ! python3 -c "import gi; gi.require_version('Gtk', '4.0'); gi.require_version('Adw', '1')" &> /dev/null; then
+  echo "Warning: GTK4 and Libadwaita Python bindings (python-gobject, gtk4, libadwaita) were not found." >&2
+fi
+
+if ! command -v ryzenadj &> /dev/null; then
+  echo "Warning: ryzenadj is not installed. Hardware power tuning requires ryzenadj." >&2
+fi
+
 echo "==> Installing ryzenadj-gtk..."
 
 INSTALL_DIR="/usr/share/ryzenadj-gtk"
@@ -23,16 +41,16 @@ mkdir -p "$APP_DIR"
 
 # copy python files and assets and set up permissions so they can run
 echo "  -> Copying Python files and assets..."
+rm -rf "$INSTALL_DIR/__pycache__" "$INSTALL_DIR/assets"
+rm -f "$INSTALL_DIR"/*.py
+mkdir -p "$INSTALL_DIR/assets"
 cp src/*.py "$INSTALL_DIR/"
-cp src/ryzenadj-gtk-timer.sh "$INSTALL_DIR/"
-cp src/ryzenadj-gtk-sysfs.sh "$INSTALL_DIR/"
-cp -r src/assets "$INSTALL_DIR/"
+install -m755 -o root -g root src/ryzenadj-gtk-timer.sh "$INSTALL_DIR/ryzenadj-gtk-timer.sh"
+install -m755 -o root -g root src/ryzenadj-gtk-sysfs.sh "$INSTALL_DIR/ryzenadj-gtk-sysfs.sh"
+cp -R src/assets/. "$INSTALL_DIR/assets/"
 chmod 644 "$INSTALL_DIR"/*.py
 chmod 755 "$INSTALL_DIR/app.py"
-chmod 755 "$INSTALL_DIR/ryzenadj-gtk-timer.sh"
-chmod 755 "$INSTALL_DIR/ryzenadj-gtk-sysfs.sh"
-chown root:root "$INSTALL_DIR/ryzenadj-gtk-timer.sh"
-chown root:root "$INSTALL_DIR/ryzenadj-gtk-sysfs.sh"
+python3 -m compileall -q -f -d "$INSTALL_DIR" "$INSTALL_DIR"
 find "$INSTALL_DIR/assets" -type d -exec chmod 755 {} +
 find "$INSTALL_DIR/assets" -type f -exec chmod 644 {} +
 
@@ -75,7 +93,7 @@ chmod 644 /usr/lib/systemd/system/ryzenadj-gtk-apply.service \
 mkdir -p /usr/lib/systemd/system-sleep
 cp ryzenadj-gtk-sleep /usr/lib/systemd/system-sleep/ryzenadj-gtk
 chmod 755 /usr/lib/systemd/system-sleep/ryzenadj-gtk
-systemctl daemon-reload
+systemctl daemon-reload 2>/dev/null || true
 
 # add passwordless sudo entries so the app can change power settings without asking for password
 # (per-user rules for manual installs; PKGBUILD uses %wheel group for packaged multi-user setups)
@@ -119,13 +137,20 @@ if [ -f "$TEMP_SUDOERS" ]; then
     fi
 fi
 
-# make /etc/ryzenadj-gtk writable by the user so we can save settings without root
+# make /etc/ryzenadj-gtk writable by the user (matching PKGBUILD root:wheel 775 when in wheel)
 echo "  -> Creating system config directory..."
 mkdir -p /etc/ryzenadj-gtk
 if [ -n "$SUDO_USER" ]; then
-    chown -R "$SUDO_USER:" /etc/ryzenadj-gtk
+    if getent group wheel >/dev/null 2>&1 && id -nG "$SUDO_USER" 2>/dev/null | grep -qw wheel; then
+        chown root:wheel /etc/ryzenadj-gtk
+        chmod 775 /etc/ryzenadj-gtk
+    else
+        chown -R "$SUDO_USER:" /etc/ryzenadj-gtk
+        chmod 755 /etc/ryzenadj-gtk
+    fi
+else
+    chmod 755 /etc/ryzenadj-gtk
 fi
-chmod 755 /etc/ryzenadj-gtk
 
 echo ""
 echo "==> Installation complete!"

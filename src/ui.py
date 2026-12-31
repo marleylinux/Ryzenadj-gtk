@@ -27,7 +27,7 @@ SIDEBAR_CATEGORIES: list[tuple[str, str, list[tuple[str, str, str, str]]]] = [
         [
             ("power-limits", "Power Limits", "battery-symbolic", "power watt watts stapm ppt fast slow apu limit tdp"),
             ("power-timing", "Time Constants", "preferences-system-time-symbolic", "time constant stapm slow ppt prochot ramp seconds ms"),
-            ("thermal", "Thermal Limits", "sensors-temperature-symbolic", "thermal temp temperature tctl skin stt apu dgpu celsius ceiling"),
+            ("thermal", "Thermal Limits", "weather-clear-symbolic", "thermal temp temperature tctl skin stt apu dgpu celsius ceiling"),
         ],
     ),
     (
@@ -35,7 +35,7 @@ SIDEBAR_CATEGORIES: list[tuple[str, str, list[tuple[str, str, str, str]]]] = [
         "system-run-symbolic",
         [
             ("clocks-cpu", "CPU", "power-profile-performance-symbolic", "cpu clock frequency mhz oc soc socclk fclk lclk fabric"),
-            ("clocks-gpu", "iGPU", "power-profile-performance-symbolic", "igpu gpu gfx gfxclk vcn video media clock frequency mhz"),
+            ("clocks-gpu", "iGPU", "video-display-symbolic", "igpu gpu gfx gfxclk vcn video media clock frequency mhz"),
         ],
     ),
     (
@@ -51,7 +51,7 @@ SIDEBAR_CATEGORIES: list[tuple[str, str, list[tuple[str, str, str, str]]]] = [
         "weather-storm-symbolic",
         [
             ("undervolt-global", "Global Offset", "preferences-other-symbolic", "undervolt curve optimizer co coall cogfx all core igpu offset mv"),
-            ("undervolt-cores", "Per-Core Offset", "view-list-symbolic", "undervolt curve optimizer co coper per core individual offset mv"),
+            ("undervolt-cores", "Per Core Offset", "view-list-symbolic", "undervolt curve optimizer co coper per core individual offset mv"),
         ],
     ),
 ]
@@ -67,7 +67,7 @@ PAGE_TITLES: dict[str, str] = {
     "current-cpu": "CPU & SoC VRM Current",
     "current-gpu": "iGPU VRM Current",
     "undervolt-global": "Global Curve Optimizer",
-    "undervolt-cores": "Per-Core Curve Optimizer",
+    "undervolt-cores": "Per Core Curve Optimizer",
     "settings": "Settings",
 }
 
@@ -75,7 +75,7 @@ PAGE_TITLES: dict[str, str] = {
 def build_main_window(app) -> Adw.ApplicationWindow:
     """Build the main app window, collapsible sidebar, and pages."""
     win = Adw.ApplicationWindow(application=app)
-    win.set_default_size(1050, 780)
+    win.set_default_size(1120, 800)
     win.set_title(APP_NAME)
     win.add_css_class("ryzenadj-win")
 
@@ -123,7 +123,7 @@ def build_main_window(app) -> Adw.ApplicationWindow:
     )
     view_stack.add_named(
         _build_slider_page(
-            app, "Thermal Limits", "sensors-temperature-symbolic", "thermal",
+            app, "Thermal Limits", "weather-clear-symbolic", "thermal",
             [("Temperature Limits", "CPU and skin temperature ceilings (°C)", thermal_params)],
         ),
         "thermal",
@@ -141,7 +141,7 @@ def build_main_window(app) -> Adw.ApplicationWindow:
     )
     view_stack.add_named(
         _build_slider_page(
-            app, "iGPU Clocks", "power-profile-performance-symbolic", "clocks-gpu",
+            app, "iGPU Clocks", "video-display-symbolic", "clocks-gpu",
             [("iGPU Clocks", "Integrated graphics and Video Core Next frequency limits (MHz)", clocks_gpu)],
         ),
         "clocks-gpu",
@@ -171,14 +171,14 @@ def build_main_window(app) -> Adw.ApplicationWindow:
     view_stack.add_named(
         _build_slider_page(
             app, "Global Curve Optimizer", "preferences-other-symbolic", "undervolt-global",
-            [("Global Curve Optimizer", "All-core and integrated GPU offset (negative for undervolt, positive for overvolt)", co_global)],
+            [("Global Curve Optimizer", "All core and integrated GPU offset (negative for undervolt, positive for overvolt)", co_global)],
         ),
         "undervolt-global",
     )
     view_stack.add_named(
         _build_slider_page(
-            app, "Per-Core Curve Optimizer", "view-list-symbolic", "undervolt-cores",
-            [("Per-Core Curve Optimizer", "Individual CPU core offsets", co_per_core)],
+            app, "Per Core Curve Optimizer", "view-list-symbolic", "undervolt-cores",
+            [("Per Core Curve Optimizer", "Individual CPU core offsets", co_per_core)],
         ),
         "undervolt-cores",
     )
@@ -250,6 +250,9 @@ def build_main_window(app) -> Adw.ApplicationWindow:
                 info["header_btn"].add_css_class("has-active")
             else:
                 info["header_btn"].remove_css_class("has-active")
+
+        if split_view.get_collapsed():
+            split_view.set_show_sidebar(False)
 
     def _make_nav_button(page_id: str, label: str, icon_name: str, is_child: bool = False) -> Gtk.Button:
         btn = Gtk.Button()
@@ -416,6 +419,9 @@ def build_main_window(app) -> Adw.ApplicationWindow:
 
         if tokens and all(t in settings_kw for t in tokens):
             any_visible = True
+            btn_settings.add_css_class("search-match")
+        else:
+            btn_settings.remove_css_class("search-match")
 
         empty_search.set_visible(bool(tokens) and not any_visible)
 
@@ -458,7 +464,14 @@ def build_main_window(app) -> Adw.ApplicationWindow:
     sidebar_box.append(btn_settings)
     nav_buttons["settings"] = btn_settings
 
+    def reset_sidebar_expanded() -> None:
+        for cname in cat_widgets:
+            _set_category_expanded(cname, False, persist=False)
+            cat_widgets[cname]["user_expanded"] = False
+        sidebar_search.set_text("")
+
     app.select_page = _select_page
+    app.reset_sidebar_expanded = reset_sidebar_expanded
     split_view.set_sidebar(sidebar_box)
 
     # Main Content Area
@@ -467,7 +480,7 @@ def build_main_window(app) -> Adw.ApplicationWindow:
     content_header.add_css_class("main-header")
 
     app.btn_sidebar = Gtk.ToggleButton(icon_name="sidebar-show-symbolic")
-    app.btn_sidebar.set_tooltip_text("Toggle Sidebar")
+    app.btn_sidebar.set_tooltip_text("Toggle Sidebar (F9)")
     content_header.pack_start(app.btn_sidebar)
 
     split_view.bind_property(
@@ -548,6 +561,10 @@ def build_main_window(app) -> Adw.ApplicationWindow:
     toast_overlay.set_child(split_view)
     win.set_content(toast_overlay)
     app.toast_overlay = toast_overlay
+
+    bp = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 780sp"))
+    bp.add_setter(split_view, "collapsed", True)
+    win.add_breakpoint(bp)
 
     # Main Application Menu (no redundant refresh entry)
     gmenu = Gio.Menu.new()

@@ -80,7 +80,7 @@ class ActionsMixin:
 
     def on_apply_clicked(self, _btn) -> None:
         """Apply button handler with confirmation dialog for risky changes."""
-        if self._auth_granted is not True:
+        if self._auth_granted is not True or getattr(self, "_is_applying", False):
             return
         diff_settings = {
             k: v for k, v in self.pending_settings.items()
@@ -378,6 +378,8 @@ class ActionsMixin:
                     self.on_theme_color_changed(action_theme, GLib.Variant.new_string("default"))
                 if getattr(self, "refresh_profiles_list", None):
                     self.refresh_profiles_list()
+                if hasattr(self, "reset_sidebar_expanded"):
+                    self.reset_sidebar_expanded()
                 self._start_refresh_timer()
                 self._restart_persistence_timer()
             finally:

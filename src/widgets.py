@@ -242,12 +242,13 @@ def _build_slider_row(meta: dict, current_info: dict, pending: dict, app=None, i
     slider.set_round_digits(0)
     slider.set_tooltip_text(f"Range: {int(lo)} - {int(hi)} {meta['unit']}".strip())
 
-    # Disable Gtk.Scale's built-in scroll handler so wheel events bubble to Gtk.ScrolledWindow
+    # Disable Gtk.Scale's built in scroll handler so wheel events bubble to Gtk.ScrolledWindow
     controllers = slider.observe_controllers()
     for i in range(controllers.get_n_items()):
         ctrl = controllers.get_item(i)
         if isinstance(ctrl, Gtk.EventControllerScroll):
             ctrl.set_propagation_phase(Gtk.PropagationPhase.NONE)
+    del controllers
 
     btn_remove = Gtk.Button(icon_name="edit-clear-symbolic")
     btn_remove.add_css_class("flat")

@@ -9,7 +9,7 @@ import threading
 from gi.repository import Adw, GLib, Gtk, Pango
 
 import ryzen
-from constants import APP_NAME, APP_VER, REPO_URL
+from constants import APP_NAME, APP_VER, REPO_URL, RESERVED_PROFILE_NAMES
 from widgets import (
     _build_section_header,
     _build_slider_row,
@@ -135,8 +135,8 @@ else
     exit 1
 fi
 mkdir -p /etc/ryzenadj-gtk
-if getent group wheel >/dev/null 2>&1; then
-    chown "{current_user}:wheel" /etc/ryzenadj-gtk
+if getent group wheel >/dev/null 2>&1 && id -nG "{current_user}" 2>/dev/null | grep -qw wheel; then
+    chown root:wheel /etc/ryzenadj-gtk
     chmod 775 /etc/ryzenadj-gtk
 else
     chown "{current_user}:" /etc/ryzenadj-gtk
@@ -248,13 +248,14 @@ def _build_dashboard_page(app) -> Gtk.ScrolledWindow:
     diagnostic_card.set_subtitle("Secure Boot or Kernel Lockdown is active, which blocks ryzenadj from writing parameters to SMU.")
     diagnostic_card.add_css_class("diagnostic-warning-row")
     _add_row_icon(diagnostic_card, "dialog-warning-symbolic")
-    diagnostic_card.set_visible(False)
 
     app.diagnostic_banner = diagnostic_card
 
     grp_diag = Adw.PreferencesGroup()
     grp_diag.add(diagnostic_card)
     grp_diag.set_margin_top(16)
+    grp_diag.set_visible(False)
+    app.diagnostic_banner_group = grp_diag
     main_box.append(grp_diag)
 
     main_box.append(_build_section_header("Power Envelope", "battery-symbolic"))
@@ -281,14 +282,14 @@ def _build_dashboard_page(app) -> Gtk.ScrolledWindow:
     ]))
     main_box.append(grp_current)
 
-    main_box.append(_build_section_header("Thermal Status", "sensors-temperature-symbolic"))
+    main_box.append(_build_section_header("Thermal Status", "weather-clear-symbolic"))
 
     grp_thermal = Adw.PreferencesGroup()
     grp_thermal.add_css_class("dashboard-group")
     grp_thermal.add(_make_card_grid(app, [
-        ("THM VALUE CORE", "THM LIMIT CORE", "CPU Die", "°C", "sensors-temperature-symbolic"),
-        ("STT VALUE APU", "STT LIMIT APU", "APU Skin", "°C", "sensors-temperature-symbolic"),
-        ("STT VALUE dGPU", "STT LIMIT dGPU", "dGPU Skin", "°C", "sensors-temperature-symbolic"),
+        ("THM VALUE CORE", "THM LIMIT CORE", "CPU Die", "°C", "weather-clear-symbolic"),
+        ("STT VALUE APU", "STT LIMIT APU", "APU Skin", "°C", "weather-clear-symbolic"),
+        ("STT VALUE dGPU", "STT LIMIT dGPU", "dGPU Skin", "°C", "weather-clear-symbolic"),
     ]))
     main_box.append(grp_thermal)
 
@@ -306,7 +307,7 @@ def _build_settings_page(app) -> Gtk.ScrolledWindow:
     grp_automation.set_description("Automatically swap profiles based on power supply charging state")
 
     switch_auto = Adw.SwitchRow()
-    switch_auto.set_title("Auto-switch profiles on power change")
+    switch_auto.set_title("Auto switch profiles on power change")
     switch_auto.set_subtitle("Automatically switch profiles when AC charger is plugged in or disconnected")
     _add_row_icon(switch_auto, "media-playlist-shuffle-symbolic")
     switch_auto.set_active(app.ui_settings.get("auto_switch", False))
@@ -601,7 +602,7 @@ def _build_profiles_page(app) -> Gtk.ScrolledWindow:
     grp_save.add(name_row)
     main_box.append(grp_save)
 
-    main_box.append(_build_section_header("Managed Profiles", "bookmarks-symbolic"))
+    main_box.append(_build_section_header("Managed Profiles", "user-bookmarks-symbolic"))
 
     grp_list = Adw.PreferencesGroup()
     grp_list.set_description("Manage and apply your custom Ryzen power profiles")
@@ -652,11 +653,13 @@ def _build_profiles_page(app) -> Gtk.ScrolledWindow:
 
             btn_apply = Gtk.Button(icon_name="object-select-symbolic")
             btn_apply.add_css_class("flat")
+            btn_apply.set_valign(Gtk.Align.CENTER)
             btn_apply.set_tooltip_text(f"Apply '{name}' profile")
 
             btn_delete = Gtk.Button(icon_name="user-trash-symbolic")
             btn_delete.add_css_class("flat")
             btn_delete.add_css_class("destructive-action")
+            btn_delete.set_valign(Gtk.Align.CENTER)
             btn_delete.set_tooltip_text(f"Delete '{name}' profile")
 
             def make_on_apply(p_name, p_settings):
@@ -764,6 +767,9 @@ def _build_profiles_page(app) -> Gtk.ScrolledWindow:
         if not name:
             app._show_toast("Please enter a profile name.", is_error=True)
             return
+        if name in RESERVED_PROFILE_NAMES:
+            app._show_toast("That profile name is reserved.", is_error=True)
+            return
 
         current_settings = dict(app.pending_settings)
         if not current_settings:
@@ -779,6 +785,7 @@ def _build_profiles_page(app) -> Gtk.ScrolledWindow:
         refresh_profiles()
 
     btn_save.connect("clicked", on_save_clicked)
+    name_row.connect("entry-activated", on_save_clicked)
     app.refresh_profiles_list = refresh_profiles
     refresh_profiles()
 

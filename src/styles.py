@@ -4,13 +4,21 @@ CSS = """
 :root {
     --semantic-green: #30d158;
     --semantic-yellow: #ffd60a;
-    --semantic-red: #ff3b30;
-    --warning-red: #e01b24;
+    --semantic-red: #ed1c24;
+    --warning-red: #ed1c24;
     --ryzen-sidebar-bg: color-mix(in srgb, var(--window-bg-color) 98%, var(--window-fg-color));
     --cpu-badge-fg: #4cc9f0;
-    --cpu-badge-bg: rgba(76, 201, 240, 0.12);
-    --gpu-badge-fg: #f72585;
-    --gpu-badge-bg: rgba(247, 37, 133, 0.12);
+    --cpu-badge-bg: rgba(76, 201, 240, 0.14);
+    --gpu-badge-fg: #c77dff;
+    --gpu-badge-bg: rgba(199, 125, 255, 0.14);
+    --thermal-badge-fg: #ff9f0a;
+    --thermal-badge-bg: rgba(255, 159, 10, 0.14);
+    --voltage-badge-fg: #ffd60a;
+    --voltage-badge-bg: rgba(255, 214, 10, 0.14);
+    --live-badge-fg: #30d158;
+    --live-badge-bg: rgba(48, 209, 88, 0.14);
+    --memory-badge-fg: #5ac8fa;
+    --memory-badge-bg: rgba(90, 200, 250, 0.14);
 }
 
 /* ─── Window & Background ─────────────────────────────────── */
@@ -38,7 +46,7 @@ window.ryzenadj-win {
 .net-action-btn:hover {
     background-color: color-mix(in srgb, var(--accent-bg-color) 16%, transparent);
     border-color: color-mix(in srgb, var(--accent-bg-color) 35%, transparent);
-    color: var(--accent-bg-color);
+    color: var(--accent-color);
 }
 
 /* ─── Dashboard Flat Group Containers ─────────────────────── */
@@ -73,7 +81,7 @@ window.ryzenadj-win {
 }
 
 .hero-icon {
-    color: var(--accent-bg-color);
+    color: var(--accent-color);
     -gtk-icon-shadow: 0 0 20px color-mix(in srgb, var(--accent-bg-color) 50%, transparent);
 }
 
@@ -93,7 +101,7 @@ window.ryzenadj-win {
 
 .hero-cpu-badge {
     background-color: color-mix(in srgb, var(--accent-bg-color) 10%, transparent);
-    color: var(--accent-bg-color);
+    color: var(--accent-color);
     border: 1px solid color-mix(in srgb, var(--accent-bg-color) 25%, transparent);
     border-radius: 8px;
     padding: 2px 10px;
@@ -149,7 +157,7 @@ window.ryzenadj-win {
 }
 
 .category-icon {
-    color: var(--accent-bg-color);
+    color: var(--accent-color);
     margin-right: 8px;
     -gtk-icon-size: 18px;
 }
@@ -187,9 +195,9 @@ window.ryzenadj-win {
 .monitor-limit-badge {
     font-size: 9.5px;
     font-weight: bold;
-    color: var(--accent-bg-color);
-    background-color: color-mix(in srgb, var(--accent-bg-color) 10%, transparent);
-    border: 1px solid color-mix(in srgb, var(--accent-bg-color) 20%, transparent);
+    color: var(--voltage-badge-fg);
+    background-color: var(--voltage-badge-bg);
+    border: 1px solid color-mix(in srgb, var(--voltage-badge-fg) 38%, transparent);
     border-radius: 8px;
     padding: 2px 6px;
 }
@@ -204,7 +212,7 @@ window.ryzenadj-win {
 .monitor-value-label {
     font-size: 24px;
     font-weight: 900;
-    color: var(--accent-bg-color);
+    color: var(--accent-color);
     font-variant-numeric: tabular-nums;
 }
 
@@ -295,7 +303,7 @@ progressbar.usage-bar.bottleneck progress {
 
 .target-badge {
     background-color: color-mix(in srgb, var(--accent-bg-color) 12%, transparent);
-    color: var(--accent-bg-color);
+    color: var(--accent-color);
     border: 1px solid color-mix(in srgb, var(--accent-bg-color) 30%, transparent);
     border-radius: 16px;
     padding: 6px 14px;
@@ -427,16 +435,23 @@ progressbar.usage-bar.bottleneck progress {
 
 .sidebar-nav-btn:hover,
 .sidebar-cat-btn:hover {
-    background-color: color-mix(in srgb, var(--window-fg-color) 5%, transparent);
+    background-color: color-mix(in srgb, var(--accent-bg-color) 9%, transparent);
+    color: var(--accent-color);
+}
+
+.sidebar-nav-btn:hover .sidebar-row-icon,
+.sidebar-cat-btn:hover .sidebar-cat-icon {
+    color: var(--accent-color);
+    opacity: 1.0;
 }
 
 .sidebar-nav-btn.active {
     background-color: color-mix(in srgb, var(--accent-bg-color) 14%, transparent);
-    color: var(--accent-bg-color);
+    color: var(--accent-color);
 }
 
 .sidebar-nav-btn.active .sidebar-row-icon {
-    color: var(--accent-bg-color);
+    color: var(--accent-color);
     opacity: 1.0;
 }
 
@@ -451,12 +466,12 @@ progressbar.usage-bar.bottleneck progress {
 }
 
 .sidebar-cat-btn.has-active {
-    color: var(--accent-bg-color);
+    color: var(--accent-color);
 }
 
 .sidebar-cat-icon {
     -gtk-icon-size: 18px;
-    color: var(--accent-bg-color);
+    color: var(--accent-color);
     opacity: 0.85;
 }
 
@@ -506,16 +521,33 @@ progressbar.usage-bar.bottleneck progress {
 }
 
 .sidebar-pinned-btn:hover {
-    background-color: color-mix(in srgb, var(--window-fg-color) 5%, transparent);
+    background-color: color-mix(in srgb, var(--accent-bg-color) 9%, transparent);
+    color: var(--accent-color);
+}
+
+.sidebar-pinned-btn:hover .sidebar-row-icon {
+    color: var(--accent-color);
+    opacity: 1.0;
 }
 
 .sidebar-pinned-btn.active {
     background-color: color-mix(in srgb, var(--accent-bg-color) 14%, transparent);
-    color: var(--accent-bg-color);
+    color: var(--accent-color);
 }
 
 .sidebar-pinned-btn.active .sidebar-row-icon {
-    color: var(--accent-bg-color);
+    color: var(--accent-color);
+    opacity: 1.0;
+}
+
+.sidebar-pinned-btn.search-match {
+    background-color: color-mix(in srgb, var(--accent-bg-color) 16%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent-bg-color) 42%, transparent);
+    color: var(--accent-color);
+}
+
+.sidebar-pinned-btn.search-match .sidebar-row-icon {
+    color: var(--accent-color);
     opacity: 1.0;
 }
 
@@ -576,7 +608,7 @@ progressbar.usage-bar.bottleneck progress {
 
 .step-btn:hover {
     background-color: color-mix(in srgb, var(--accent-bg-color) 12%, transparent);
-    color: var(--accent-bg-color);
+    color: var(--accent-color);
     border-color: color-mix(in srgb, var(--accent-bg-color) 30%, transparent);
     opacity: 1.0;
 }

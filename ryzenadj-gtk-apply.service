@@ -7,7 +7,7 @@ Wants=systemd-modules-load.service
 Type=oneshot
 RemainAfterExit=yes
 User=root
-ExecStart=/usr/bin/python3 /usr/share/ryzenadj-gtk/ryzen.py --apply-saved
+ExecStart=/usr/bin/python3 -B /usr/share/ryzenadj-gtk/ryzen.py --apply-saved
 
 [Install]
 WantedBy=multi-user.target

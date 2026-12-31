@@ -1,5 +1,5 @@
 [Unit]
-Description=Periodically re-apply saved ryzenadj-gtk settings (Persistence Guard)
+Description=Periodically reapply saved ryzenadj-gtk settings (Persistence Guard)
 
 [Timer]
 OnActiveSec=30s

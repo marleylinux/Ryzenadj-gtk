@@ -26,11 +26,11 @@ rm -f /usr/lib/systemd/system/ryzenadj-gtk-persist.service
 rm -f /usr/lib/systemd/system/ryzenadj-gtk-persist.timer
 rm -rf /etc/systemd/system/ryzenadj-gtk-persist.timer.d
 rm -f /usr/lib/systemd/system-sleep/ryzenadj-gtk
-systemctl daemon-reload
+systemctl daemon-reload 2>/dev/null || true
 
-# delete the config folder (this removes their saved settings and profiles)
+# delete the config folder (this removes saved settings and profiles)
 echo "  -> Removing system settings directory (/etc/ryzenadj-gtk)..."
-echo "     WARNING: This will delete any saved boot-apply settings."
+echo "     WARNING: This will delete any saved boot apply settings."
 rm -rf /etc/ryzenadj-gtk
 
 # remove passwordless sudo access

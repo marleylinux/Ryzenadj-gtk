@@ -286,6 +286,8 @@ class RyzenadjApp(Adw.Application, MonitorMixin, ActionsMixin):
         diag = ryzen.check_system_lockdown_status()
         if hasattr(self, "diagnostic_banner"):
             is_locked = (diag["secure_boot"] or diag["lockdown_active"]) and not diag["ryzen_smu_loaded"]
+            if hasattr(self, "diagnostic_banner_group") and self.diagnostic_banner_group is not None:
+                self.diagnostic_banner_group.set_visible(is_locked)
             self.diagnostic_banner.set_visible(is_locked)
 
             reasons = []
@@ -352,6 +354,11 @@ class RyzenadjApp(Adw.Application, MonitorMixin, ActionsMixin):
         self.add_action(action_search)
         self.set_accels_for_action("app.search", ["<Control>f", "<Control>k"])
 
+        action_sidebar = Gio.SimpleAction.new("toggle-sidebar", None)
+        action_sidebar.connect("activate", self._on_toggle_sidebar)
+        self.add_action(action_sidebar)
+        self.set_accels_for_action("app.toggle-sidebar", ["F9"])
+
         action_about = Gio.SimpleAction.new("about", None)
         action_about.connect("activate", self.on_about_activated)
         self.add_action(action_about)
@@ -370,6 +377,12 @@ class RyzenadjApp(Adw.Application, MonitorMixin, ActionsMixin):
             self.on_theme_color_changed(action_theme, GLib.Variant.new_string(initial_theme))
         finally:
             self._applying_initial_theme = False
+
+    def _on_toggle_sidebar(self, _action, _param) -> None:
+        if self._auth_granted is not True:
+            return
+        if hasattr(self, "btn_sidebar") and self.btn_sidebar:
+            self.btn_sidebar.set_active(not self.btn_sidebar.get_active())
 
     def _on_focus_search(self, _action, _param) -> None:
         if self._auth_granted is not True:
@@ -396,14 +409,24 @@ class RyzenadjApp(Adw.Application, MonitorMixin, ActionsMixin):
             f"--cpu-badge-bg: {palette['cpu_bg']};",
             f"--gpu-badge-fg: {palette['gpu_fg']};",
             f"--gpu-badge-bg: {palette['gpu_bg']};",
+            f"--thermal-badge-fg: {palette['thermal_fg']};",
+            f"--thermal-badge-bg: {palette['thermal_bg']};",
+            f"--voltage-badge-fg: {palette['voltage_fg']};",
+            f"--voltage-badge-bg: {palette['voltage_bg']};",
+            f"--live-badge-fg: {palette['live_fg']};",
+            f"--live-badge-bg: {palette['live_bg']};",
+            f"--memory-badge-fg: {palette['memory_fg']};",
+            f"--memory-badge-bg: {palette['memory_bg']};",
         ]
 
         extra_rules = []
         if color != "default" and accent:
+            accent_fg = palette.get("accent_fg", "#ffffff")
+            accent_text = palette.get("accent_text") or accent
             root_vars.extend([
                 f"--accent-bg-color: {accent};",
-                "--accent-fg-color: #ffffff;",
-                "--accent-color: oklab(from var(--accent-bg-color) var(--standalone-color-oklab));",
+                f"--accent-fg-color: {accent_fg};",
+                f"--accent-color: {accent_text};",
             ])
             extra_rules.extend([
                 ".suggested-action { background-color: var(--accent-bg-color); color: var(--accent-fg-color); }",
@@ -450,6 +473,10 @@ class RyzenadjApp(Adw.Application, MonitorMixin, ActionsMixin):
             widget = getattr(self, attr, None)
             if widget is not None:
                 widget.set_sensitive(sensitive)
+        for act_name in ("apply", "reload"):
+            act = self.lookup_action(act_name)
+            if act is not None:
+                act.set_enabled(sensitive)
 
     # ── About ──────────────────────────────────────────────────────────────────
 

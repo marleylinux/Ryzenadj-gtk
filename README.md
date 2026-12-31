@@ -14,18 +14,19 @@ Powered by [RyzenAdj](https://github.com/flygoat/ryzenadj) ❤️
 ## What it does
 
 - Dashboard showing current power, current, and temps
-- Curve optimizer with all-core, iGPU, and per-core sliders (-30 to +30)
+- Curve optimizer with all core, iGPU, and per core sliders (-30 to +30)
 - Power limits (STAPM, fast PPT, slow PPT, APU PPT)
 - Current limits (TDC and EDC for CPU and SoC)
 - Temperature limits and skin temp controls
 - iGPU clock limits (if ryzenadj can't change it, the app falls back to writing directly to the AMDGPU driver via sysfs)
-- SoC clock and low-level options
+- SoC clock and low level options
 - Save custom profiles and switch between them easily
 - Auto switch profiles when you plug or unplug the charger
-- Works after sleep (re-applies settings automatically on wake, even when the GUI is closed)
-- Persistence Guard: runs a background systemd timer to keep re-applying your saved limits even after you close the app
+- Works after sleep (reapplies settings automatically on wake, even when the GUI is closed)
+- Persistence Guard: runs a background systemd timer to keep reapplying your saved limits even after you close the app
 - Warns you if Secure Boot or kernel lockdown is active (since that blocks ryzenadj from writing to hardware)
 - Enthusiast mode if you want to push past the normal limits (250W etc)
+- Sidebar keyword search and the same 7 switchable accent colors as my other GTK4 apps (Adwaita Default, Ryzen Red, DLSS Green, 14nm+++ Blue, Archbtw Blue, Saints Purple, Noctua Brown)
 
 ## Curve optimizer
 
@@ -50,9 +51,10 @@ Be careful with this tool. Too much power or too aggressive undervolting can mak
 ## Requirements
 
 - Python 3.11+
-- gtk4 >= 4.16 + libadwaita >= 1.6 + python-gobject
-- ryzenadj installed
+- `gtk4` >= 4.16 + `libadwaita` >= 1.6 + `python-gobject`
+- `ryzenadj` + `sudo`
 - The sudoers rule (added by the installer)
+- Optional: `polkit` (`pkexec` for in app Grant Background Access and Reboot Now) and `ryzen_smu-dkms-git` (enhanced hardware monitoring)
 
 ## Install
 
@@ -84,6 +86,19 @@ sudo ./install.sh
 
 Then launch "Ryzenadj-gtk" from your menu or just run `ryzenadj-gtk`.
 
+## Running without installing (for testing)
+
+```bash
+python3 src/app.py
+```
+
+## Shortcuts
+
+- `Ctrl+F` or `Ctrl+K` → search sidebar
+- `Ctrl+S` → apply settings
+- `F5` → refresh readings
+- `F9` → toggle sidebar
+
 ## Troubleshooting
 
 ### "Cannot get portal... Could not activate remote peer" / Startup lag
@@ -92,7 +107,7 @@ If you see warnings like this in your terminal when launching the application:
 ```
 (app.py:7341): Gdk-WARNING **: Cannot get portal org.freedesktop.portal.Settings version: GDBus.Error:org.freedesktop.DBus.Error.NameHasNoOwner: Could not activate remote peer 'org.freedesktop.portal.Desktop': startup job failed
 ```
-This is a common system configuration issue on systemd-based distributions (like Arch Linux) when using a custom window manager (such as i3, Sway, or Hyprland) that does not automatically notify systemd that the `graphical-session.target` has started. 
+This is a common system configuration issue on systemd based distributions (like Arch Linux) when using a custom window manager (such as i3, Sway, or Hyprland) that does not automatically notify systemd that the `graphical-session.target` has started. 
 
 To fix this for all GTK applications on your system:
 
@@ -125,6 +140,6 @@ GPL-3.0
 
 ### Check out my other repos:
 
-| [<img src="https://raw.githubusercontent.com/marleylinux/cpupower-gtk/main/src/assets/com.marley.cpupower-gtk.png" width="48" height="48" /><br/>cpupower-gtk](https://github.com/marleylinux/cpupower-gtk) | [<img src="https://raw.githubusercontent.com/marleylinux/Ryzenadj-gtk/main/src/assets/com.marley.ryzenadj-gtk.png" width="48" height="48" /><br/>Ryzenadj-gtk](https://github.com/marleylinux/Ryzenadj-gtk) | [<img src="https://raw.githubusercontent.com/marleylinux/FastFlowLM-gtk/main/src/assets/com.marley.FastFlowLM-gtk.png" width="48" height="48" /><br/>FastFlowLM-gtk](https://github.com/marleylinux/FastFlowLM-gtk) | [<img src="https://raw.githubusercontent.com/marleylinux/arch-gtk/main/src/assets/com.marley.arch-gtk.png" width="48" height="48" /><br/>arch-gtk](https://github.com/marleylinux/arch-gtk) |
-|---|---|---|---|
+| [<img src="https://raw.githubusercontent.com/marleylinux/cpupower-gtk/main/src/assets/com.marley.cpupower-gtk.png" width="48" height="48" /><br/>cpupower-gtk](https://github.com/marleylinux/cpupower-gtk) | [<img src="https://raw.githubusercontent.com/marleylinux/Ryzenadj-gtk/main/src/assets/com.marley.ryzenadj-gtk.png" width="48" height="48" /><br/>Ryzenadj-gtk](https://github.com/marleylinux/Ryzenadj-gtk) | [<img src="https://raw.githubusercontent.com/marleylinux/FastFlowLM-gtk/main/src/assets/com.marley.FastFlowLM-gtk.png" width="48" height="48" /><br/>FastFlowLM-gtk](https://github.com/marleylinux/FastFlowLM-gtk) | [<img src="https://raw.githubusercontent.com/marleylinux/arch-gtk/main/src/assets/com.marley.arch-gtk.png" width="48" height="48" /><br/>arch-gtk](https://github.com/marleylinux/arch-gtk) | [<img src="https://raw.githubusercontent.com/marleylinux/bar-gtk/main/src/assets/com.marley.bar-gtk.png" width="48" height="48" /><br/>bar-gtk](https://github.com/marleylinux/bar-gtk) | [<img src="https://raw.githubusercontent.com/marleylinux/launcher-gtk/main/src/assets/com.marley.launcher-gtk.png" width="48" height="48" /><br/>launcher-gtk](https://github.com/marleylinux/launcher-gtk) |
+|---|---|---|---|---|---|
 
