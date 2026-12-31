@@ -14,7 +14,7 @@ optdepends=(
   'polkit: in app Grant Background Access and Reboot Now actions via pkexec'
 )
 source=("$pkgname-$pkgver.tar.gz::https://github.com/marleylinux/Ryzenadj-gtk/archive/refs/tags/v${pkgver}.tar.gz")
-sha256sums=('64307ff9ad23f954d1a8ce183ebf42b87c7edea33b8f1e72bc8e2e1a79cb7827')
+sha256sums=('96d3a5a80a13daace9765fcd9085214dde02daca76a375c47031c0aaf2595da9')
 
 
 package() {
